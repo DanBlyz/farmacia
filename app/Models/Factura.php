@@ -120,4 +120,23 @@ class Factura extends Model
     {
         return $this->belongsTo(EventoSignificativo::class, 'evento_significativo_id');
     }
+
+    /**
+     * Determina si el comprobante corresponde a un Recibo interno (sin facturación SIAT).
+     */
+    public function esRecibo(): bool
+    {
+        return $this->facturado === 'NO'
+            || (! empty($this->numero_recibo) && empty($this->numero_factura));
+    }
+
+    /**
+     * Obtiene el número correlativo visible del comprobante según sea recibo o factura.
+     */
+    public function numeroComprobante(): string
+    {
+        return $this->esRecibo()
+            ? (string) ($this->numero_recibo ?? $this->id)
+            : (string) ($this->numero_factura ?? $this->id);
+    }
 }

@@ -82,6 +82,11 @@ class Lotes extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
@@ -97,9 +102,29 @@ class Lotes extends Component
 
     public function mount(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+            $this->sucursal_id = $user->sucursalAsignadaId();
+
+            return;
+        }
+
         $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
         if ($primeraSucursal) {
             $this->sucursal_id = $primeraSucursal->id;
+        }
+    }
+
+    private function autorizarSucursalLote(Lote $lote): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            abort_if(
+                (int) $lote->sucursal_id !== $user->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para gestionar lotes de otra sucursal.'
+            );
         }
     }
 
@@ -114,9 +139,14 @@ class Lotes extends Component
         abort_if(! Auth::user()?->tienePermiso('inventario.lotes.crear'), 403, 'No tiene permiso para dar de alta lotes.');
 
         $this->resetForm();
-        $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
-        if ($primeraSucursal) {
-            $this->sucursal_id = $primeraSucursal->id;
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->sucursal_id = $user->sucursalAsignadaId();
+        } else {
+            $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
+            if ($primeraSucursal) {
+                $this->sucursal_id = $primeraSucursal->id;
+            }
         }
 
         $this->generarCodigoLote();
@@ -130,6 +160,7 @@ class Lotes extends Component
 
         $this->resetForm();
         $lote = Lote::findOrFail($id);
+        $this->autorizarSucursalLote($lote);
 
         $this->loteId = $lote->id;
         $this->producto_id = $lote->producto_id;
@@ -152,6 +183,10 @@ class Lotes extends Component
             abort_if(! Auth::user()?->tienePermiso('inventario.lotes.editar'), 403, 'No tiene permiso para modificar lotes.');
         } else {
             abort_if(! Auth::user()?->tienePermiso('inventario.lotes.crear'), 403, 'No tiene permiso para registrar lotes.');
+        }
+
+        if (Auth::user() && ! Auth::user()->puedeFiltrarSucursales()) {
+            $this->sucursal_id = Auth::user()->sucursalAsignadaId();
         }
 
         $rules = [
@@ -186,6 +221,7 @@ class Lotes extends Component
         DB::transaction(function () {
             if ($this->loteId) {
                 $lote = Lote::findOrFail($this->loteId);
+                $this->autorizarSucursalLote($lote);
                 $lote->update([
                     'producto_id' => $this->producto_id,
                     'sucursal_id' => $this->sucursal_id,
@@ -262,6 +298,7 @@ class Lotes extends Component
         abort_if(! Auth::user()?->tienePermiso('inventario.lotes.ajustar'), 403, 'No tiene permiso para realizar ajustes de stock.');
 
         $this->selectedLote = Lote::with(['producto', 'sucursal'])->findOrFail($id);
+        $this->autorizarSucursalLote($this->selectedLote);
         $this->ajusteLoteId = $this->selectedLote->id;
         $this->tipoAjuste = 'AJUSTE_POSITIVO';
         $this->cantidadAjuste = 1;
@@ -284,6 +321,7 @@ class Lotes extends Component
         ]);
 
         $lote = Lote::findOrFail($this->ajusteLoteId);
+        $this->autorizarSucursalLote($lote);
         $cantidad = (float) $this->cantidadAjuste;
         $stockActual = (float) $lote->stock_actual;
 
@@ -347,6 +385,7 @@ class Lotes extends Component
         abort_if(! Auth::user()?->tienePermiso('inventario.lotes.bloquear'), 403, 'No tiene permiso para bloquear o desbloquear lotes.');
 
         $lote = Lote::findOrFail($id);
+        $this->autorizarSucursalLote($lote);
         $nuevoEstado = $lote->estado === 'BLOQUEADO' ? 'ACTIVO' : 'BLOQUEADO';
         $lote->update([
             'estado' => $nuevoEstado,
@@ -364,6 +403,7 @@ class Lotes extends Component
         abort_if(! Auth::user()?->tienePermiso('inventario.lotes.eliminar'), 403, 'No tiene permiso para dar de baja definitiva a este lote.');
 
         $lote = Lote::findOrFail($id);
+        $this->autorizarSucursalLote($lote);
         $lote->update(['usuario_eliminador_id' => Auth::id()]);
         $lote->delete();
 
@@ -434,6 +474,15 @@ class Lotes extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro($this->filtroSucursalId) : $this->filtroSucursalId;
+
+        if ($user && ! $puedeFiltrarSucursales) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $hoy = now()->toDateString();
         $limiteProximo = now()->addDays(60)->toDateString();
 
@@ -455,8 +504,8 @@ class Lotes extends Component
                         });
                 });
             })
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->when($this->filtroEstado !== '', function ($q) {
                 $q->where('estado', $this->filtroEstado);
@@ -476,7 +525,7 @@ class Lotes extends Component
         $lotes = $query->paginate($this->perPage);
 
         // Estadísticas para KPIs
-        $baseKpi = Lote::query()->when($this->filtroSucursalId !== null, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId));
+        $baseKpi = Lote::query()->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId));
         $totalLotes = (clone $baseKpi)->count();
         $totalVencidos = (clone $baseKpi)->where('fecha_vencimiento', '<', $hoy)->count();
         $totalProximos = (clone $baseKpi)->where('fecha_vencimiento', '>=', $hoy)->where('fecha_vencimiento', '<=', $limiteProximo)->count();
@@ -506,6 +555,8 @@ class Lotes extends Component
             'productosBusqueda' => $productosBusqueda,
             'productoSeleccionado' => $productoSeleccionado,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
             'kpi' => [
                 'total' => $totalLotes,
                 'vencidos' => $totalVencidos,

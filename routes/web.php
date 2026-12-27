@@ -18,6 +18,7 @@ use App\Livewire\Sincronizacion\Catalogos;
 use App\Livewire\Sincronizacion\EventosSignificativos;
 use App\Livewire\Ventas\HistorialVentas;
 use App\Livewire\Ventas\Pos;
+use App\Livewire\Ventas\PosRecibo;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -59,10 +60,14 @@ Route::middleware('auth')->group(function () {
 
     Route::prefix('ventas')->as('ventas.')->group(function () {
         Route::get('/pos', Pos::class)->middleware('permiso:ventas.pos.ver')->name('pos');
+        Route::get('/recibos', PosRecibo::class)->middleware('permiso:ventas.recibos.ver')->name('recibos');
         Route::get('/historial', HistorialVentas::class)->middleware('permiso:ventas.facturas.ver')->name('historial');
         Route::get('/factura/{factura}/imprimir', [FacturaImpresionController::class, 'imprimirTicket'])
             ->middleware('permiso:ventas.facturas.imprimir')
             ->name('factura.imprimir');
+        Route::get('/recibo/{factura}/imprimir', [FacturaImpresionController::class, 'imprimirRecibo'])
+            ->middleware('permiso:ventas.recibos.ver')
+            ->name('recibo.imprimir');
     });
 
     Route::prefix('reportes')->as('reportes.')->group(function () {

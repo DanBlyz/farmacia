@@ -143,4 +143,54 @@ class User extends Authenticatable
 
         return false;
     }
+
+    /**
+     * Obtiene el ID de la sucursal asignada al usuario mediante su punto de venta.
+     */
+    public function sucursalAsignadaId(): ?int
+    {
+        $sucursalId = $this->puntoVenta?->sucursal_id;
+
+        return $sucursalId ? (int) $sucursalId : null;
+    }
+
+    /**
+     * Obtiene la sucursal asignada al usuario mediante su punto de venta.
+     */
+    public function sucursalAsignada(): ?Sucursal
+    {
+        return $this->puntoVenta?->sucursal;
+    }
+
+    /**
+     * Determina si el usuario puede filtrar y consultar información de otras sucursales.
+     * Los usuarios con rol Administrador cuentan con acceso irrestricto automáticamente.
+     */
+    public function puedeFiltrarSucursales(): bool
+    {
+        return $this->tienePermiso('administracion.sucursales.filtrar');
+    }
+
+    /**
+     * Determina si el usuario puede visualizar las cajas aperturadas por todos los usuarios.
+     * Los usuarios con rol Administrador cuentan con acceso irrestricto automáticamente.
+     */
+    public function puedeVerTodasLasCajas(): bool
+    {
+        return $this->tienePermiso('cajas.control.ver-todas');
+    }
+
+    /**
+     * Resuelve el ID de sucursal efectivo para filtrar consultas en vistas y reportes.
+     * - Con permiso (o Admin): respeta la sucursal seleccionada (null = todas las sucursales).
+     * - Sin permiso: fuerza estrictamente la sucursal asignada al usuario (o -1 si no tiene asignada).
+     */
+    public function resolverSucursalFiltro(?int $sucursalSolicitada = null): ?int
+    {
+        if ($this->puedeFiltrarSucursales()) {
+            return $sucursalSolicitada;
+        }
+
+        return $this->sucursalAsignadaId() ?? -1;
+    }
 }

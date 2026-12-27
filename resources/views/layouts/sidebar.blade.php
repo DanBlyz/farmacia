@@ -193,7 +193,7 @@
         @endanypermiso
 
         <!-- SECCIÓN: VENTAS & POS -->
-        @anypermiso(['ventas.pos.ver', 'cajas.control.ver', 'ventas.facturas.ver'])
+        @anypermiso(['ventas.pos.ver', 'ventas.recibos.ver', 'cajas.control.ver', 'ventas.facturas.ver'])
         <div class="space-y-1" x-data="{ open: {{ request()->routeIs('ventas.*', 'cajas.*') ? 'true' : 'false' }} }">
             <p :class="{'hidden': !isExpanded, 'block': isExpanded}" 
                class="px-3 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
@@ -215,6 +215,12 @@
                 @permiso('ventas.pos.ver')
                 <a href="{{ route('ventas.pos') }}" class="block py-2 px-3 rounded-lg {{ request()->routeIs('ventas.pos') ? 'text-emerald-400 font-semibold bg-emerald-500/10' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }} transition-colors truncate">
                     Facturación SIAT en Línea
+                </a>
+                @endpermiso
+
+                @permiso('ventas.recibos.ver')
+                <a href="{{ route('ventas.recibos') }}" class="block py-2 px-3 rounded-lg {{ request()->routeIs('ventas.recibos') ? 'text-emerald-400 font-semibold bg-emerald-500/10' : 'text-slate-400 hover:text-white hover:bg-slate-800/60' }} transition-colors truncate">
+                    Venta con Recibo
                 </a>
                 @endpermiso
 

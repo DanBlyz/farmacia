@@ -118,6 +118,10 @@ class Productos extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        if (! Auth::user()?->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = null;
+        }
+
         $this->resetPage();
     }
 
@@ -131,7 +135,7 @@ class Productos extends Component
     public function generarCodigoLoteInicial(): void
     {
         $ultimoId = (int) Lote::withTrashed()->max('id') + 1;
-        $this->numero_lote_inicial = 'LOT-' . date('Ym') . '-' . str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
+        $this->numero_lote_inicial = 'LOT-'.date('Ym').'-'.str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
     }
 
     public function seleccionarProductoSin(string $codigoProducto): void
@@ -160,6 +164,18 @@ class Productos extends Component
 
     public function mount(): void
     {
+        $this->asignarSucursalLotePorDefecto();
+    }
+
+    private function asignarSucursalLotePorDefecto(): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->sucursal_lote_id = $user->sucursalAsignadaId();
+
+            return;
+        }
+
         $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
         if ($primeraSucursal) {
             $this->sucursal_lote_id = $primeraSucursal->id;
@@ -174,7 +190,7 @@ class Productos extends Component
 
         // Autogenerar código correlativo de sugerencia para producto y lote inicial
         $ultimoId = (int) Producto::withTrashed()->max('id') + 1;
-        $this->codigo = 'MED-' . str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
+        $this->codigo = 'MED-'.str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
         $this->generarCodigoLoteInicial();
 
         $this->showModal = true;
@@ -219,9 +235,14 @@ class Productos extends Component
             abort_if(! Auth::user()?->tienePermiso('inventario.productos.crear'), 403, 'No tiene permiso para dar de alta productos.');
         }
 
+        // Si el usuario no tiene permiso de filtro multi-sucursal, el lote inicial solo puede registrarse en su sucursal asignada
+        if ($this->crearLoteInicial && ! $this->productoId && Auth::user() && ! Auth::user()->puedeFiltrarSucursales()) {
+            $this->sucursal_lote_id = Auth::user()->sucursalAsignadaId();
+        }
+
         $this->validate([
             'nombre' => 'required|string|max:255',
-            'codigo' => 'required|string|max:50|unique:productos,codigo,' . ($this->productoId ?? 'NULL') . ',id,deleted_at,NULL',
+            'codigo' => 'required|string|max:50|unique:productos,codigo,'.($this->productoId ?? 'NULL').',id,deleted_at,NULL',
             'codigo_barras' => 'nullable|string|max:100',
             'principio_activo' => 'nullable|string|max:255',
             'proveedor_id' => 'nullable|exists:proveedores,id',
@@ -393,19 +414,31 @@ class Productos extends Component
         ]);
         $this->resetValidation();
 
-        $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
-        if ($primeraSucursal) {
-            $this->sucursal_lote_id = $primeraSucursal->id;
-        }
+        $this->asignarSucursalLotePorDefecto();
     }
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+
+        // Excepción de Catálogo Global: Productos sirve para todas las sucursales.
+        // Si el usuario no tiene permiso para filtrar otras sucursales, no restringimos el catálogo de productos,
+        // pero el filtro de sucursal no puede utilizarse para consultar lotes de otras sucursales.
+        if (! $puedeFiltrarSucursales) {
+            $this->filtroSucursalId = null;
+        }
+
+        $sucursalStockId = $puedeFiltrarSucursales
+            ? $this->filtroSucursalId
+            : ($user?->sucursalAsignadaId() ?? -1);
+
         $productos = Producto::query()
             ->with(['proveedor', 'lotes'])
             ->when($this->search !== '', function ($query) {
                 $query->where(function ($q) {
-                    $term = '%' . trim($this->search) . '%';
+                    $term = '%'.trim($this->search).'%';
                     $q->where('nombre', 'like', $term)
                         ->orWhere('codigo', 'like', $term)
                         ->orWhere('codigo_barras', 'like', $term)
@@ -421,7 +454,7 @@ class Productos extends Component
             ->when($this->filtroProveedorId !== null, function ($query) {
                 $query->where('proveedor_id', $this->filtroProveedorId);
             })
-            ->when($this->filtroSucursalId !== null, function ($query) {
+            ->when($puedeFiltrarSucursales && $this->filtroSucursalId !== null, function ($query) {
                 $query->whereHas('lotes', function ($q) {
                     $q->where('sucursal_id', $this->filtroSucursalId);
                 });
@@ -435,7 +468,7 @@ class Productos extends Component
         // Búsqueda interactiva de Producto/Servicio SIN
         $productosSinBusqueda = collect();
         if (strlen(trim($this->productoSinSearch)) >= 1) {
-            $termSin = '%' . trim($this->productoSinSearch) . '%';
+            $termSin = '%'.trim($this->productoSinSearch).'%';
             $productosSinBusqueda = ProductoServicio::where('codigo_producto', 'like', $termSin)
                 ->orWhere('descripcion_producto', 'like', $termSin)
                 ->orWhere('codigo_actividad', 'like', $termSin)
@@ -450,7 +483,7 @@ class Productos extends Component
         // Búsqueda interactiva de Unidad de Medida SIN
         $unidadesSinBusqueda = collect();
         if (strlen(trim($this->unidadSinSearch)) >= 1) {
-            $termUni = '%' . trim($this->unidadSinSearch) . '%';
+            $termUni = '%'.trim($this->unidadSinSearch).'%';
             $unidadesSinBusqueda = UnidadMedida::where('codigo_clasificador', 'like', $termUni)
                 ->orWhere('descripcion', 'like', $termUni)
                 ->take(15)
@@ -465,6 +498,9 @@ class Productos extends Component
             'productos' => $productos,
             'proveedores' => $proveedores,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
+            'sucursalStockId' => $sucursalStockId,
             'productosSinBusqueda' => $productosSinBusqueda,
             'productoSinSeleccionado' => $productoSinSeleccionado,
             'unidadesSinBusqueda' => $unidadesSinBusqueda,

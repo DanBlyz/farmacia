@@ -76,6 +76,11 @@ class ControlCajas extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
@@ -97,6 +102,35 @@ class ControlCajas extends Component
     public function mount(): void
     {
         $this->sincronizarAsignacionUsuario();
+
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+    }
+
+    private function autorizarAccesoCaja(Caja $caja): void
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return;
+        }
+
+        if (! $user->puedeFiltrarSucursales()) {
+            abort_if(
+                (int) $caja->sucursal_id !== $user->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para gestionar cajas de otra sucursal.'
+            );
+        }
+
+        if (! $user->puedeVerTodasLasCajas()) {
+            abort_if(
+                (int) $caja->usuario_id !== (int) $user->id,
+                403,
+                'No tiene autorización para gestionar cajas aperturadas por otros usuarios.'
+            );
+        }
     }
 
     public function sincronizarAsignacionUsuario(): void
@@ -208,6 +242,10 @@ class ControlCajas extends Component
 
         $caja = $id ? Caja::find($id) : Caja::obtenerCajaAbierta(Auth::id());
 
+        if ($caja) {
+            $this->autorizarAccesoCaja($caja);
+        }
+
         if (! $caja || ! in_array($caja->estado, ['ABIERTA', 'Abierta'])) {
             $this->dispatch('swal-alert', icon: 'warning', title: 'Sin Caja Abierta', message: 'No se encontró una caja abierta para cerrar.');
 
@@ -232,6 +270,8 @@ class ControlCajas extends Component
         ]);
 
         $caja = Caja::findOrFail($this->cajaIdACerrar);
+
+        $this->autorizarAccesoCaja($caja);
 
         if (! in_array($caja->estado, ['ABIERTA', 'Abierta'])) {
             $this->addError('cajaIdACerrar', 'Esta caja ya se encuentra cerrada.');
@@ -325,6 +365,16 @@ class ControlCajas extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $puedeVerTodasLasCajas = (bool) $user?->puedeVerTodasLasCajas();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro($this->filtroSucursalId) : $this->filtroSucursalId;
+
+        if ($user && ! $puedeFiltrarSucursales) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $cajaActiva = Caja::with(['sucursal', 'puntoVenta', 'usuario'])
             ->where('usuario_id', Auth::id())
             ->whereIn('estado', ['ABIERTA', 'Abierta'])
@@ -332,6 +382,7 @@ class ControlCajas extends Component
             ->first();
 
         $query = Caja::with(['sucursal', 'puntoVenta', 'usuario'])
+            ->when(! $puedeVerTodasLasCajas, fn ($q) => $q->where('usuario_id', Auth::id()))
             ->when($this->search, function ($q) {
                 $q->where(function ($sub) {
                     $sub->where('descripcion', 'like', "%{$this->search}%")
@@ -342,7 +393,7 @@ class ControlCajas extends Component
                         });
                 });
             })
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroEstado, fn ($q) => $q->where('estado', $this->filtroEstado))
             ->when($this->fechaInicio, fn ($q) => $q->whereDate('fecha_apertura', '>=', $this->fechaInicio))
             ->when($this->fechaFin, fn ($q) => $q->whereDate('fecha_apertura', '<=', $this->fechaFin))
@@ -359,6 +410,9 @@ class ControlCajas extends Component
             'cajas' => $cajas,
             'cajaActiva' => $cajaActiva,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'puedeVerTodasLasCajas' => $puedeVerTodasLasCajas,
+            'sucursalAsignada' => $sucursalAsignada,
             'puntosVenta' => $puntosVenta,
         ]);
     }

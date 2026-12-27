@@ -162,13 +162,27 @@
                 </div>
 
                 <!-- Filtro Sucursal -->
-                <select wire:model.live="filtroSucursalId"
-                        class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
-                    <option value="">Todas las Sucursales</option>
-                    @foreach($sucursales as $suc)
-                        <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                    @endforeach
-                </select>
+                @if ($puedeFiltrarSucursales)
+                    <select wire:model.live="filtroSucursalId"
+                            class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
+                        <option value="">Todas las Sucursales</option>
+                        @foreach($sucursales as $suc)
+                            <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                        @endforeach
+                    </select>
+                @else
+                    <div class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5" title="Sucursal asignada">
+                        <i class="fas fa-store text-teal-600 dark:text-teal-400"></i>
+                        <span>{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                    </div>
+                @endif
+
+                @if (! $puedeVerTodasLasCajas)
+                    <div class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5" title="Mostrando únicamente sus propios turnos de caja">
+                        <i class="fas fa-user-lock text-teal-600 dark:text-teal-400"></i>
+                        <span>Solo mis cajas</span>
+                    </div>
+                @endif
 
                 <!-- Filtro Estado -->
                 <select wire:model.live="filtroEstado"
@@ -189,7 +203,7 @@
             <div class="relative w-full md:w-64">
                 <input type="text" 
                        wire:model.live.debounce.300ms="search" 
-                       placeholder="Buscar por usuario / detalle..."
+                       placeholder="{{ $puedeVerTodasLasCajas ? 'Buscar por usuario / detalle...' : 'Buscar por detalle...' }}"
                        class="w-full py-2 pl-9 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
                 <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <i class="fas fa-search text-xs"></i>
@@ -286,7 +300,7 @@
                                     @endif
                                 </td>
                                 <td class="py-3 px-4 text-center">
-                                    @if(in_array($caja->estado, ['ABIERTA', 'Abierta']))
+                                    @if(in_array($caja->estado, ['ABIERTA', 'Abierta']) && ($puedeVerTodasLasCajas || (int) $caja->usuario_id === (int) Auth::id()))
                                         @permiso('cajas.control.cerrar')
                                             <button wire:click="abrirModalCierre({{ $caja->id }})" 
                                                     class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"

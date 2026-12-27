@@ -74,7 +74,7 @@
             </div>
 
             <!-- Filtro por Proveedor / Distribuidor -->
-            <div class="md:col-span-3">
+            <div class="{{ $puedeFiltrarSucursales ? 'md:col-span-3' : 'md:col-span-4' }}">
                 <select wire:model.live="filtroProveedorId"
                         class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-2.5 shadow-2xs outline-none cursor-pointer">
                     <option value="">Todos los Proveedores</option>
@@ -84,19 +84,21 @@
                 </select>
             </div>
 
-            <!-- Filtro por Sucursal -->
-            <div class="md:col-span-3">
-                <select wire:model.live="filtroSucursalId"
-                        class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-2.5 shadow-2xs outline-none cursor-pointer">
-                    <option value="">Todas las Sucursales</option>
-                    @foreach($sucursales as $suc)
-                        <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                    @endforeach
-                </select>
-            </div>
+            <!-- Filtro por Sucursal (Solo con permiso administracion.sucursales.filtrar) -->
+            @if ($puedeFiltrarSucursales)
+                <div class="md:col-span-3">
+                    <select wire:model.live="filtroSucursalId"
+                            class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-2.5 shadow-2xs outline-none cursor-pointer">
+                        <option value="">Todas las Sucursales</option>
+                        @foreach($sucursales as $suc)
+                            <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
 
             <!-- Buscador en Tiempo Real -->
-            <div class="md:col-span-4 relative">
+            <div class="{{ $puedeFiltrarSucursales ? 'md:col-span-4' : 'md:col-span-6' }} relative">
                 <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <i class="fas fa-search text-xs"></i>
                 </div>
@@ -131,8 +133,12 @@
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs sm:text-sm">
                     @forelse($productos as $item)
                         @php
-                            $stockTotal = $item->stockTotal();
-                            $loteProximo = $item->lotes()->where('estado', 'ACTIVO')->fefo()->first();
+                            $stockTotal = $sucursalStockId !== null ? $item->stockEnSucursal($sucursalStockId) : $item->stockTotal();
+                            $loteProximo = $item->lotes()
+                                ->where('estado', 'ACTIVO')
+                                ->when($sucursalStockId !== null, fn ($q) => $q->where('sucursal_id', $sucursalStockId))
+                                ->fefo()
+                                ->first();
                             $esVencido = $loteProximo && $loteProximo->esVencido();
                             $esPorVencer = $loteProximo && $loteProximo->esProximoAVencer(60);
                         @endphp
@@ -819,12 +825,19 @@
                                             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                                                 Sucursal Destino <span class="text-rose-500">*</span>
                                             </label>
-                                            <select wire:model="sucursal_lote_id" 
-                                                    class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-3 outline-none cursor-pointer">
-                                                @foreach($sucursales as $suc)
-                                                    <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                                                @endforeach
-                                            </select>
+                                            @if ($puedeFiltrarSucursales)
+                                                <select wire:model="sucursal_lote_id" 
+                                                        class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-3 outline-none cursor-pointer">
+                                                    @foreach($sucursales as $suc)
+                                                        <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                                                    @endforeach
+                                                </select>
+                                            @else
+                                                <div class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 py-2 px-3 font-semibold flex items-center gap-2">
+                                                    <i class="fas fa-store text-teal-600 dark:text-teal-400"></i>
+                                                    <span>{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                                                </div>
+                                            @endif
                                         </div>
 
                                         <!-- Número de Lote -->
@@ -960,7 +973,7 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60">
-                            @forelse($selectedProducto->lotes()->fefo()->get() as $lote)
+                            @forelse($selectedProducto->lotes()->when($sucursalStockId !== null, fn ($q) => $q->where('sucursal_id', $sucursalStockId))->fefo()->get() as $lote)
                                 <tr>
                                     <td class="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">
                                         {{ $lote->numero_lote }}

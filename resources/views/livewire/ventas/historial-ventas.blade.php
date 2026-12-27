@@ -18,13 +18,6 @@
 
     <!-- 1. Tarjetas KPI Métricas de Ventas -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-        @php
-            $totalEmitidas = \App\Models\Factura::count();
-            $totalMonto = (float) \App\Models\Factura::where('estado', '!=', 'ANULADA')->sum('total');
-            $totalAnuladas = \App\Models\Factura::where('estado', 'ANULADA')->count();
-            $totalValidadas = \App\Models\Factura::where('estado', 'VALIDADA')->count();
-        @endphp
-
         <!-- Total Facturas -->
         <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
             <div class="flex items-center justify-between">
@@ -108,12 +101,27 @@
                 </div>
 
                 <!-- Filtro Sucursal -->
-                <select wire:model.live="filtroSucursalId"
+                @if ($puedeFiltrarSucursales)
+                    <select wire:model.live="filtroSucursalId"
+                            class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
+                        <option value="">Todas las Sucursales</option>
+                        @foreach($sucursales as $suc)
+                            <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                        @endforeach
+                    </select>
+                @else
+                    <div class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5" title="Sucursal asignada">
+                        <i class="fas fa-store text-teal-600 dark:text-teal-400"></i>
+                        <span>{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                    </div>
+                @endif
+
+                <!-- Filtro Tipo Comprobante -->
+                <select wire:model.live="filtroTipoDocumento"
                         class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
-                    <option value="">Todas las Sucursales</option>
-                    @foreach($sucursales as $suc)
-                        <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                    @endforeach
+                    <option value="">Facturas y Recibos</option>
+                    <option value="FACTURA">Solo Facturas SIAT</option>
+                    <option value="RECIBO">Solo Recibos</option>
                 </select>
 
                 <!-- Filtro Estado -->
@@ -121,7 +129,7 @@
                         class="py-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
                     <option value="">Todos los Estados</option>
                     <option value="VALIDADA">Validadas (SIAT)</option>
-                    <option value="EMITIDA">Emitidas</option>
+                    <option value="EMITIDA">Emitidas / Recibos</option>
                     <option value="PENDIENTE_ENVIO">Pendientes / Contingencia</option>
                     <option value="ANULADA">Anuladas</option>
                 </select>
@@ -137,7 +145,7 @@
             <div class="relative w-full md:w-64">
                 <input type="text" 
                        wire:model.live.debounce.300ms="search" 
-                       placeholder="Buscar N° Factura, NIT, Razón..."
+                       placeholder="Buscar N° Factura/Recibo, NIT, Razón..."
                        class="w-full py-2 pl-9 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
                 <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <i class="fas fa-search text-xs"></i>
@@ -156,22 +164,37 @@
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                            <th class="py-3 px-4">Factura N°</th>
+                            <th class="py-3 px-4">Comprobante N°</th>
                             <th class="py-3 px-4">Fecha y Hora</th>
                             <th class="py-3 px-4">Cliente / Razón Social</th>
                             <th class="py-3 px-4">NIT / C.I.</th>
                             <th class="py-3 px-4">Sucursal</th>
                             <th class="py-3 px-4">Cajero</th>
                             <th class="py-3 px-4 text-right">Total (Bs.)</th>
-                            <th class="py-3 px-4 text-center">Estado SIAT</th>
+                            <th class="py-3 px-4 text-center">Estado</th>
                             <th class="py-3 px-4 text-center">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-xs text-slate-700 dark:text-slate-300">
                         @forelse($facturas as $factura)
+                            @php $esRecibo = $factura->esRecibo(); @endphp
                             <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors {{ $factura->estado === 'ANULADA' ? 'opacity-60 bg-rose-50/20' : '' }}">
-                                <td class="py-3 px-4 font-mono font-bold text-slate-800 dark:text-white">
-                                    N° {{ $factura->numero_factura }}
+                                <td class="py-3 px-4">
+                                    @if($esRecibo)
+                                        <span class="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 mb-0.5">
+                                            RECIBO
+                                        </span>
+                                        <div class="font-mono font-bold text-slate-800 dark:text-white">
+                                            N° {{ $factura->numero_recibo ?? $factura->id }}
+                                        </div>
+                                    @else
+                                        <span class="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 mb-0.5">
+                                            FACTURA
+                                        </span>
+                                        <div class="font-mono font-bold text-slate-800 dark:text-white">
+                                            N° {{ $factura->numero_factura }}
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="py-3 px-4">
                                     <div class="font-medium text-slate-800 dark:text-white">
@@ -197,7 +220,17 @@
                                     Bs. {{ number_format((float) $factura->total, 2) }}
                                 </td>
                                 <td class="py-3 px-4 text-center">
-                                    @if($factura->estado === 'VALIDADA')
+                                    @if($esRecibo)
+                                        @if($factura->estado === 'ANULADA')
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 border border-rose-300 dark:border-rose-700">
+                                                <i class="fas fa-times text-[9px]"></i> ANULADO
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-300 dark:border-blue-700">
+                                                <i class="fas fa-receipt text-[9px]"></i> RECIBO
+                                            </span>
+                                        @endif
+                                    @elseif($factura->estado === 'VALIDADA')
                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
                                             <i class="fas fa-check text-[9px]"></i> VALIDADA
                                         </span>
@@ -225,16 +258,26 @@
                                         </button>
 
                                         <!-- Reimprimir Ticket -->
-                                        @permiso('ventas.facturas.imprimir')
-                                            <button wire:click="reimprimirFactura({{ $factura->id }})" 
-                                                    class="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                                    title="Reimprimir Ticket Fiscal">
-                                                <i class="fas fa-print text-xs"></i>
-                                            </button>
-                                        @endpermiso
+                                        @if($esRecibo)
+                                            @anypermiso(['ventas.facturas.imprimir', 'ventas.recibos.ver'])
+                                                <button wire:click="reimprimirFactura({{ $factura->id }})" 
+                                                        class="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                        title="Reimprimir Recibo">
+                                                    <i class="fas fa-print text-xs"></i>
+                                                </button>
+                                            @endanypermiso
+                                        @else
+                                            @permiso('ventas.facturas.imprimir')
+                                                <button wire:click="reimprimirFactura({{ $factura->id }})" 
+                                                        class="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                        title="Reimprimir Ticket Fiscal">
+                                                    <i class="fas fa-print text-xs"></i>
+                                                </button>
+                                            @endpermiso
+                                        @endif
 
-                                        <!-- Reintentar Envío a SIAT (si quedó en contingencia / pendiente) -->
-                                        @if($factura->estado === 'PENDIENTE_ENVIO' || $factura->estado === 'OBSERVADA')
+                                        <!-- Reintentar Envío a SIAT (solo para Facturas SIAT en contingencia / observadas) -->
+                                        @if(! $esRecibo && ($factura->estado === 'PENDIENTE_ENVIO' || $factura->estado === 'OBSERVADA'))
                                             <button wire:click="reintentarEnvioSiat({{ $factura->id }})" 
                                                     wire:loading.attr="disabled"
                                                     class="p-1.5 rounded-lg text-amber-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors"
@@ -243,19 +286,29 @@
                                             </button>
                                         @endif
 
-                                        <!-- Anular Factura -->
-                                        @permiso('ventas.facturas.anular')
-                                            @if($factura->estado !== 'ANULADA')
-                                                <button wire:click="abrirModalAnulacion({{ $factura->id }})" 
-                                                        class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                                        title="Anular Factura">
-                                                    <i class="fas fa-ban text-xs"></i>
-                                                </button>
+                                        <!-- Anular Comprobante (Recibo o Factura) -->
+                                        @if($factura->estado !== 'ANULADA')
+                                            @if($esRecibo)
+                                                @anypermiso(['ventas.recibos.anular', 'ventas.facturas.anular'])
+                                                    <button wire:click="abrirModalAnulacion({{ $factura->id }})" 
+                                                            class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                            title="Anular Recibo y Devolver Stock">
+                                                        <i class="fas fa-ban text-xs"></i>
+                                                    </button>
+                                                @endanypermiso
+                                            @else
+                                                @permiso('ventas.facturas.anular')
+                                                    <button wire:click="abrirModalAnulacion({{ $factura->id }})" 
+                                                            class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                            title="Anular Factura">
+                                                        <i class="fas fa-ban text-xs"></i>
+                                                    </button>
+                                                @endpermiso
                                             @endif
-                                        @endpermiso
+                                        @endif
 
-                                        <!-- Revertir Anulación -->
-                                        @if($factura->estado === 'ANULADA')
+                                        <!-- Revertir Anulación (solo aplica a Facturas SIAT) -->
+                                        @if(! $esRecibo && $factura->estado === 'ANULADA')
                                             @anypermiso(['ventas.facturas.anular', 'ventas.facturas.revertir_anulacion'])
                                                 <button wire:click="confirmarReversion({{ $factura->id }})" 
                                                         class="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
@@ -299,8 +352,10 @@
                             <i class="fas fa-file-invoice text-sm"></i>
                         </span>
                         <div>
-                            <h3 class="text-sm font-bold text-slate-800 dark:text-white">Factura N° {{ $facturaSeleccionada->numero_factura }}</h3>
-                            <span class="text-[11px] text-slate-400">Emitida el {{ $facturaSeleccionada->fecha?->format('d/m/Y H:i') }}</span>
+                            <h3 class="text-sm font-bold text-slate-800 dark:text-white">
+                                {{ $facturaSeleccionada->esRecibo() ? 'Recibo N° '.$facturaSeleccionada->numeroComprobante() : 'Factura N° '.$facturaSeleccionada->numero_factura }}
+                            </h3>
+                            <span class="text-[11px] text-slate-400">Emitido el {{ $facturaSeleccionada->fecha?->format('d/m/Y H:i') }}</span>
                         </div>
                     </div>
                     <button wire:click="$set('showDetalleModal', false)" class="text-slate-400 hover:text-slate-600">
@@ -323,10 +378,12 @@
                             <span class="text-slate-400 block text-[11px]">Sucursal:</span>
                             <span>{{ $facturaSeleccionada->sucursal?->nombre }}</span>
                         </div>
-                        <div class="sm:col-span-3">
-                            <span class="text-slate-400 block text-[11px]">Código Único de Factura (CUF):</span>
-                            <span class="font-mono text-[10px] break-all text-slate-600 dark:text-slate-300">{{ $facturaSeleccionada->cuf }}</span>
-                        </div>
+                        @if(! $facturaSeleccionada->esRecibo() && $facturaSeleccionada->cuf)
+                            <div class="sm:col-span-3">
+                                <span class="text-slate-400 block text-[11px]">Código Único de Factura (CUF):</span>
+                                <span class="font-mono text-[10px] break-all text-slate-600 dark:text-slate-300">{{ $facturaSeleccionada->cuf }}</span>
+                            </div>
+                        @endif
                     </div>
 
                     <!-- Tabla de Ítems Vendidos -->
@@ -401,20 +458,25 @@
         </div>
     @endif
 
-    <!-- MODAL: REIMPRESIÓN DE FACTURA / TICKET CON QR -->
+    <!-- MODAL: REIMPRESIÓN DE COMPROBANTE (FACTURA O RECIBO) -->
     @if($showImpresionModal && $facturaImpresion)
         @php
+            $esReciboImpresion = $facturaImpresion->esRecibo();
             $siatServ = app(\App\Services\SiatFacturacionService::class);
-            $urlQr = $siatServ->generarUrlQr($facturaImpresion);
+            $urlQr = $esReciboImpresion ? null : $siatServ->generarUrlQr($facturaImpresion);
             $literal = $siatServ->convertirMontoALetras((float) $facturaImpresion->total);
-            $leyendaSin = $siatServ->obtenerLeyendaNormativa();
+            $leyendaSin = $esReciboImpresion ? null : $siatServ->obtenerLeyendaNormativa();
+            $rutaImpresionPdf = $esReciboImpresion
+                ? route('ventas.recibo.imprimir', $facturaImpresion->id)
+                : route('ventas.factura.imprimir', $facturaImpresion->id);
         @endphp
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
              x-data @keydown.escape.window="$wire.set('showImpresionModal', false)">
             <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden text-slate-900 font-mono text-xs">
                 <div class="p-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between no-print">
                     <span class="font-bold text-xs text-slate-800 flex items-center gap-1.5">
-                        <i class="fas fa-print text-teal-600"></i> Reimpresión de Factura N° {{ $facturaImpresion->numero_factura }}
+                        <i class="fas fa-print text-teal-600"></i>
+                        {{ $esReciboImpresion ? 'Reimpresión de Recibo N° '.$facturaImpresion->numeroComprobante() : 'Reimpresión de Factura N° '.$facturaImpresion->numero_factura }}
                     </span>
                     <button wire:click="$set('showImpresionModal', false)" class="text-slate-400 hover:text-slate-600">
                         <i class="fas fa-times text-sm"></i>
@@ -431,12 +493,19 @@
                     </div>
 
                     <div class="border-t border-b border-dashed border-slate-400 py-1.5 text-[11px] text-center font-bold">
-                        FACTURA N° {{ $facturaImpresion->numero_factura }}
-                        @if($facturaImpresion->estado === 'ANULADA')
-                            <span class="block text-rose-600 font-extrabold uppercase">*** FACTURA ANULADA ***</span>
+                        @if($esReciboImpresion)
+                            RECIBO N° {{ $facturaImpresion->numeroComprobante() }}
+                            @if($facturaImpresion->estado === 'ANULADA')
+                                <span class="block text-rose-600 font-extrabold uppercase">*** RECIBO ANULADO ***</span>
+                            @endif
+                        @else
+                            FACTURA N° {{ $facturaImpresion->numero_factura }}
+                            @if($facturaImpresion->estado === 'ANULADA')
+                                <span class="block text-rose-600 font-extrabold uppercase">*** FACTURA ANULADA ***</span>
+                            @endif
+                            <span class="block text-[9px] font-normal text-slate-500">CÓDIGO DE AUTORIZACIÓN (CUF):</span>
+                            <span class="block text-[8px] font-mono break-all text-slate-600">{{ $facturaImpresion->cuf }}</span>
                         @endif
-                        <span class="block text-[9px] font-normal text-slate-500">CÓDIGO DE AUTORIZACIÓN (CUF):</span>
-                        <span class="block text-[8px] font-mono break-all text-slate-600">{{ $facturaImpresion->cuf }}</span>
                     </div>
 
                     <div class="text-[11px] space-y-0.5">
@@ -479,19 +548,26 @@
                         </div>
                     </div>
 
-                    <!-- Código QR Oficial generado localmente con Simple QrCode -->
-                    <div class="flex flex-col items-center justify-center pt-2 space-y-1">
-                        <div class="p-1 border border-slate-200 bg-white inline-block">
-                            {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size(95)->margin(0)->generate($urlQr) !!}
+                    @if(! $esReciboImpresion)
+                        <!-- Código QR Oficial generado localmente con Simple QrCode -->
+                        <div class="flex flex-col items-center justify-center pt-2 space-y-1">
+                            <div class="p-1 border border-slate-200 bg-white inline-block">
+                                {!! \SimpleSoftwareIO\QrCode\Facades\QrCode::size(95)->margin(0)->generate($urlQr) !!}
+                            </div>
+                            <span class="text-[8px] text-slate-400 text-center">Escanee para verificar validez en SIAT</span>
                         </div>
-                        <span class="text-[8px] text-slate-400 text-center">Escanee para verificar validez en SIAT</span>
-                    </div>
 
-                    <!-- Leyendas Normativas SIN -->
-                    <div class="text-[8px] text-center text-slate-500 space-y-1 pt-1 border-t border-dashed border-slate-300">
-                        <p class="font-bold">"ESTA FACTURA CONTRIBUYE AL DESARROLLO DEL PAÍS, EL USO ILÍCITO SERÁ SANCIONADO PENALMENTE DE ACUERDO A LEY"</p>
-                        <p>{{ $leyendaSin }}</p>
-                    </div>
+                        <!-- Leyendas Normativas SIN -->
+                        <div class="text-[8px] text-center text-slate-500 space-y-1 pt-1 border-t border-dashed border-slate-300">
+                            <p class="font-bold">"ESTA FACTURA CONTRIBUYE AL DESARROLLO DEL PAÍS, EL USO ILÍCITO SERÁ SANCIONADO PENALMENTE DE ACUERDO A LEY"</p>
+                            <p>{{ $leyendaSin }}</p>
+                        </div>
+                    @else
+                        <div class="text-[8px] text-center text-slate-500 space-y-1 pt-2 border-t border-dashed border-slate-300">
+                            <p class="font-bold">¡Gracias por su preferencia!</p>
+                            <p>Comprobante interno de venta - Sin valor fiscal</p>
+                        </div>
+                    @endif
                 </div>
 
                 <style>
@@ -528,9 +604,9 @@
                             class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-100">
                         Cerrar
                     </button>
-                    <button type="button" onclick="window.abrirTicketPdf('{{ route('ventas.factura.imprimir', $facturaImpresion->id) }}')"
+                    <button type="button" onclick="window.abrirTicketPdf('{{ $rutaImpresionPdf }}')"
                             class="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm inline-flex items-center gap-1.5">
-                        <i class="fas fa-print"></i> Imprimir Ticket Térmico (PDF)
+                        <i class="fas fa-print"></i> {{ $esReciboImpresion ? 'Imprimir Recibo (PDF)' : 'Imprimir Ticket Térmico (PDF)' }}
                     </button>
                 </div>
             </div>
@@ -547,7 +623,9 @@
                         <span class="p-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
                             <i class="fas fa-ban text-sm"></i>
                         </span>
-                        <h3 class="text-sm font-bold text-slate-800 dark:text-white">Anulación de Factura</h3>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-white">
+                            {{ $facturaAnularEsRecibo ? 'Anulación de Recibo' : 'Anulación de Factura' }}
+                        </h3>
                     </div>
                     <button wire:click="$set('showAnulacionModal', false)" class="text-slate-400 hover:text-slate-600">
                         <i class="fas fa-times text-sm"></i>
@@ -557,24 +635,30 @@
                 <form wire:submit.prevent="confirmarAnulacion" class="p-5 space-y-4">
                     <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
                         <i class="fas fa-exclamation-triangle mr-1"></i>
-                        Esta acción anulará la factura ante el Servicio de Impuestos Nacionales y <b>reincorporará automáticamente el stock a los lotes físicos en Kardex</b>.
+                        @if($facturaAnularEsRecibo)
+                            Esta acción anulará el recibo interno de venta, ajustará la caja (si sigue abierta) y <b>reincorporará automáticamente el stock a los lotes físicos en Kardex</b>
+                        @else
+                            Esta acción anulará la factura ante el Servicio de Impuestos Nacionales y <b>reincorporará automáticamente el stock a los lotes físicos en Kardex</b>.
+                        @endif
                     </div>
 
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Motivo Oficial de Anulación (Catálogo SIN) <span class="text-rose-500">*</span>
-                        </label>
-                        <select wire:model="motivoAnulacionId" 
-                                class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500">
-                            @forelse($motivosAnulacion as $mot)
-                                <option value="{{ $mot->codigo_clasificador }}">{{ $mot->codigo_clasificador }} - {{ $mot->descripcion }}</option>
-                            @empty
-                                <option value="1">1 - FACTURA MAL EMITIDA</option>
-                                <option value="2">2 - DATOS DE EMISIÓN INCORRECTOS</option>
-                                <option value="3">3 - FACTURA O NOTA FISCAL DEVUELTA</option>
-                            @endforelse
-                        </select>
-                    </div>
+                    @if(! $facturaAnularEsRecibo)
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                Motivo Oficial de Anulación (Catálogo SIN) <span class="text-rose-500">*</span>
+                            </label>
+                            <select wire:model="motivoAnulacionId" 
+                                    class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500">
+                                @forelse($motivosAnulacion as $mot)
+                                    <option value="{{ $mot->codigo_clasificador }}">{{ $mot->codigo_clasificador }} - {{ $mot->descripcion }}</option>
+                                @empty
+                                    <option value="1">1 - FACTURA MAL EMITIDA</option>
+                                    <option value="2">2 - DATOS DE EMISIÓN INCORRECTOS</option>
+                                    <option value="3">3 - FACTURA O NOTA FISCAL DEVUELTA</option>
+                                @endforelse
+                            </select>
+                        </div>
+                    @endif
 
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

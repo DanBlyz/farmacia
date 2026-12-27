@@ -25,14 +25,20 @@
                     <div class="flex items-center gap-2 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-300">
                         <i class="fas fa-store text-teal-400"></i>
                         <span class="font-bold text-slate-400">Sucursal:</span>
-                        <select wire:model.live="filtroSucursalId" class="bg-transparent border-0 text-white font-semibold text-xs focus:ring-0 cursor-pointer p-0 pr-6">
-                            <option value="" class="bg-slate-900 text-white">Todas las Sucursales</option>
-                            @foreach ($sucursales as $suc)
-                                <option value="{{ $suc->id }}" class="bg-slate-900 text-white">
-                                    Suc. {{ $suc->codigo_sucursal }} - {{ $suc->nombre }}
-                                </option>
-                            @endforeach
-                        </select>
+                        @if ($puedeFiltrarSucursales)
+                            <select wire:model.live="filtroSucursalId" class="bg-transparent border-0 text-white font-semibold text-xs focus:ring-0 cursor-pointer p-0 pr-6">
+                                <option value="" class="bg-slate-900 text-white">Todas las Sucursales</option>
+                                @foreach ($sucursales as $suc)
+                                    <option value="{{ $suc->id }}" class="bg-slate-900 text-white">
+                                        Suc. {{ $suc->codigo_sucursal }} - {{ $suc->nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        @else
+                            <span class="text-white font-semibold">
+                                {{ $sucursalAsignada ? 'Suc. '.$sucursalAsignada->codigo_sucursal.' - '.$sucursalAsignada->nombre : 'Sin Sucursal Asignada' }}
+                            </span>
+                        @endif
                     </div>
 
                     <!-- Botón Acceso Rápido POS -->
@@ -465,7 +471,7 @@
                                 $ranking = ($productosMasVendidos->currentPage() - 1) * $productosMasVendidos->perPage() + $index + 1;
                                 $producto = $item->producto;
                                 $stockDisponible = $producto
-                                    ? ($filtroSucursalId ? $producto->stockEnSucursal($filtroSucursalId) : $producto->stockTotal())
+                                    ? ($sucursalEfectivaId !== null ? $producto->stockEnSucursal($sucursalEfectivaId) : $producto->stockTotal())
                                     : 0;
                             @endphp
                             <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">

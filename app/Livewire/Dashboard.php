@@ -11,6 +11,7 @@ use App\Models\Sucursal;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -33,6 +34,28 @@ class Dashboard extends Component
     public string $filtroPeriodo = 'todos'; // 'hoy', 'semana', 'mes', 'todos'
 
     public int $perPageMasVendidos = 5;
+
+    public function mount(): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+    }
+
+    protected function sucursalEfectivaId(): ?int
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return $this->filtroSucursalId;
+        }
+
+        if (! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
+        return $user->resolverSucursalFiltro($this->filtroSucursalId);
+    }
 
     public function updatingSearchStockBajo(): void
     {
@@ -61,6 +84,11 @@ class Dashboard extends Component
 
     public function updatingFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage('pageStockBajo');
         $this->resetPage('pageMasVendidos');
     }
@@ -81,7 +109,7 @@ class Dashboard extends Component
      * Obtiene el listado paginado de productos cuyo stock vigente total (o en la sucursal seleccionada)
      * se encuentra en o por debajo del stock mínimo registrado.
      */
-    protected function getProductosStockBajo(): LengthAwarePaginator
+    protected function getProductosStockBajo(?int $sucursalEfectivaId): LengthAwarePaginator
     {
         $lotesSub = Lote::query()
             ->selectRaw('COALESCE(SUM(lotes.stock_actual), 0)')
@@ -89,8 +117,8 @@ class Dashboard extends Component
             ->where('lotes.estado', 'ACTIVO')
             ->where('lotes.fecha_vencimiento', '>=', now()->toDateString())
             ->whereNull('lotes.deleted_at')
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('lotes.sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('lotes.sucursal_id', $sucursalEfectivaId);
             });
 
         return Producto::query()
@@ -114,7 +142,7 @@ class Dashboard extends Component
     /**
      * Obtiene el listado paginado de productos más vendidos ordenados por cantidad de unidades dispensadas.
      */
-    protected function getProductosMasVendidos(): LengthAwarePaginator
+    protected function getProductosMasVendidos(?int $sucursalEfectivaId): LengthAwarePaginator
     {
         return Detalle::query()
             ->select('detalles.producto_id')
@@ -122,10 +150,10 @@ class Dashboard extends Component
             ->selectRaw('SUM(detalles.cantidad) as total_unidades_vendidas')
             ->selectRaw('SUM(detalles.total) as total_monto_recaudado')
             ->selectRaw('COUNT(DISTINCT detalles.factura_id) as total_transacciones')
-            ->whereHas('factura', function ($query) {
+            ->whereHas('factura', function ($query) use ($sucursalEfectivaId) {
                 $query->where('estado', '!=', 'ANULADA')
-                    ->when($this->filtroSucursalId !== null, function ($q) {
-                        $q->where('sucursal_id', $this->filtroSucursalId);
+                    ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                        $q->where('sucursal_id', $sucursalEfectivaId);
                     })
                     ->when($this->filtroPeriodo === 'hoy', function ($q) {
                         $q->whereDate('fecha', Carbon::today());
@@ -156,12 +184,17 @@ class Dashboard extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $this->sucursalEfectivaId();
+
         // 1. KPI: Ventas del día de hoy (no anuladas)
         $ventasHoyQuery = Factura::query()
             ->where('estado', '!=', 'ANULADA')
             ->whereDate('fecha', Carbon::today())
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             });
 
         $totalVentasHoy = (float) $ventasHoyQuery->sum('total');
@@ -171,8 +204,8 @@ class Dashboard extends Component
         $ventasAyer = (float) Factura::query()
             ->where('estado', '!=', 'ANULADA')
             ->whereDate('fecha', Carbon::yesterday())
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->sum('total');
 
@@ -190,8 +223,8 @@ class Dashboard extends Component
             ->where('lotes.estado', 'ACTIVO')
             ->where('lotes.fecha_vencimiento', '>=', now()->toDateString())
             ->whereNull('lotes.deleted_at')
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('lotes.sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('lotes.sucursal_id', $sucursalEfectivaId);
             });
 
         $totalProductosStockBajo = Producto::query()
@@ -203,16 +236,16 @@ class Dashboard extends Component
         $lotesPorVencer = Lote::query()
             ->where('estado', 'ACTIVO')
             ->proximosAVencer(60)
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->count();
 
         $lotesVencidos = Lote::query()
             ->where('estado', 'ACTIVO')
             ->vencidos()
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->count();
 
@@ -220,8 +253,8 @@ class Dashboard extends Component
         $clientesAtendidosHoy = Factura::query()
             ->where('estado', '!=', 'ANULADA')
             ->whereDate('fecha', Carbon::today())
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->whereNotNull('cliente_id')
             ->distinct('cliente_id')
@@ -233,8 +266,8 @@ class Dashboard extends Component
         $sucursales = Sucursal::query()->orderBy('codigo_sucursal', 'asc')->get();
 
         // Consultas paginadas de las dos tablas
-        $productosStockBajo = $this->getProductosStockBajo();
-        $productosMasVendidos = $this->getProductosMasVendidos();
+        $productosStockBajo = $this->getProductosStockBajo($sucursalEfectivaId);
+        $productosMasVendidos = $this->getProductosMasVendidos($sucursalEfectivaId);
 
         return view('livewire.dashboard', [
             'totalVentasHoy' => $totalVentasHoy,
@@ -247,6 +280,9 @@ class Dashboard extends Component
             'clientesAtendidosHoy' => $clientesAtendidosHoy,
             'totalClientes' => $totalClientes,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
+            'sucursalEfectivaId' => $sucursalEfectivaId,
             'productosStockBajo' => $productosStockBajo,
             'productosMasVendidos' => $productosMasVendidos,
         ]);

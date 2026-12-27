@@ -42,6 +42,8 @@ class Permiso extends Model
             'inventario' => 'Inventario Farmacéutico',
             'cajas' => 'Control de Cajas',
             'ventas' => 'Ventas y Facturación',
+            'dashboard' => 'Dashboard y Métricas',
+            'reportes' => 'Reportes y Auditoría',
             default => ucfirst($slug ?: 'General'),
         };
     }
@@ -69,6 +71,11 @@ class Permiso extends Model
             'control' => 'Control de Cajas y Turnos',
             'pos' => 'Terminal POS y Dispensación',
             'facturas' => 'Facturación e Historial',
+            'recibos' => 'Ventas con Recibo (Sin SIAT)',
+            'general' => 'Panel General',
+            'inventario' => 'Reporte de Inventario',
+            'utilidades' => 'Reporte de Utilidades',
+            'cajas' => 'Reporte de Control de Cajas',
             default => ucfirst($slug ?: 'General'),
         };
     }

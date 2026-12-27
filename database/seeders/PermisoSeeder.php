@@ -38,6 +38,10 @@ class PermisoSeeder extends Seeder
                 'nombre' => 'administracion.sucursales.puntos-venta',
                 'descripcion' => 'Gestionar puntos de venta y códigos CUIS/CUFD de sucursales',
             ],
+            [
+                'nombre' => 'administracion.sucursales.filtrar',
+                'descripcion' => 'Habilitar filtro de sucursal para visualizar y filtrar información de todas las sucursales en los diferentes módulos',
+            ],
 
             // Apartado Usuarios
             [
@@ -215,6 +219,10 @@ class PermisoSeeder extends Seeder
                 'descripcion' => 'Ver estado y reportes de cajas',
             ],
             [
+                'nombre' => 'cajas.control.ver-todas',
+                'descripcion' => 'Ver las cajas aperturadas y el historial de turnos de todos los usuarios',
+            ],
+            [
                 'nombre' => 'cajas.control.abrir',
                 'descripcion' => 'Realizar apertura de caja y turno',
             ],
@@ -257,6 +265,18 @@ class PermisoSeeder extends Seeder
             [
                 'nombre' => 'ventas.facturas.revertir_anulacion',
                 'descripcion' => 'Revertir anulación de facturas ante el SIAT',
+            ],
+            [
+                'nombre' => 'ventas.recibos.ver',
+                'descripcion' => 'Acceder a la pantalla de punto de venta para emisión de recibos (sin SIAT)',
+            ],
+            [
+                'nombre' => 'ventas.recibos.vender',
+                'descripcion' => 'Cobrar y emitir recibos internos de venta sin facturación SIAT',
+            ],
+            [
+                'nombre' => 'ventas.recibos.anular',
+                'descripcion' => 'Anular recibos internos de venta y devolver stock al inventario',
             ],
             // ==========================================
             // 6. MÓDULO SINCRONIZACIÓN Y SIAT

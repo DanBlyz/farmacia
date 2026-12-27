@@ -115,13 +115,20 @@
             <div class="flex flex-col sm:flex-row items-center gap-2.5 flex-1 max-w-xl">
                 <!-- Filtro Sucursal -->
                 <div class="w-full sm:w-1/2">
-                    <select wire:model.live="filtroSucursalId" 
-                            class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-2.5 shadow-2xs outline-none cursor-pointer">
-                        <option value="">Todas las Sucursales</option>
-                        @foreach($sucursales as $suc)
-                            <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                        @endforeach
-                    </select>
+                    @if ($puedeFiltrarSucursales)
+                        <select wire:model.live="filtroSucursalId" 
+                                class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-2.5 shadow-2xs outline-none cursor-pointer">
+                            <option value="">Todas las Sucursales</option>
+                            @foreach($sucursales as $suc)
+                                <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                            @endforeach
+                        </select>
+                    @else
+                        <div class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 py-2 px-2.5 font-semibold flex items-center gap-2" title="Sucursal asignada">
+                            <i class="fas fa-store text-teal-600 dark:text-teal-400 shrink-0"></i>
+                            <span class="truncate">{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                        </div>
+                    @endif
                 </div>
 
                 <!-- Filtro Semáforo -->
@@ -485,12 +492,19 @@
                         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Sucursal de Destino <span class="text-rose-500">*</span>
                         </label>
-                        <select wire:model="sucursal_id" 
-                                class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
-                            @foreach($sucursales as $suc)
-                                <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
-                            @endforeach
-                        </select>
+                        @if ($puedeFiltrarSucursales)
+                            <select wire:model="sucursal_id" 
+                                    class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
+                                @foreach($sucursales as $suc)
+                                    <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                                @endforeach
+                            </select>
+                        @else
+                            <div class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-sm text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-2">
+                                <i class="fas fa-store text-teal-600 dark:text-teal-400"></i>
+                                <span>{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                            </div>
+                        @endif
                         @error('sucursal_id') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
                     </div>
 

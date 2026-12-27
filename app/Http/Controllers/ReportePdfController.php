@@ -25,10 +25,11 @@ class ReportePdfController extends Controller
 
         $fechaInicio = $request->query('fechaInicio', Carbon::now()->startOfMonth()->toDateString());
         $fechaFin = $request->query('fechaFin', Carbon::now()->toDateString());
-        $sucursalId = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalSolicitada = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
         $productoId = $request->filled('producto_id') ? (int) $request->query('producto_id') : null;
 
-        $sucursal = $sucursalId ? Sucursal::find($sucursalId) : null;
+        $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
         $productoFiltro = $productoId ? Producto::find($productoId) : null;
 
         $productos = Producto::query()
@@ -46,7 +47,7 @@ class ReportePdfController extends Controller
         foreach ($productos as $prod) {
             $movsPrevios = Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+                ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
                 ->where('fecha', '<', $fechaInicio.' 00:00:00');
 
             $stockInicial = (float) ($movsPrevios->sum('ingreso') - $movsPrevios->sum('salida'));
@@ -54,13 +55,13 @@ class ReportePdfController extends Controller
 
             $ingresos = (float) Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+                ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
                 ->whereBetween('fecha', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
                 ->sum('ingreso');
 
             $salidas = (float) Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+                ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
                 ->whereBetween('fecha', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
                 ->sum('salida');
 
@@ -116,11 +117,12 @@ class ReportePdfController extends Controller
 
         $fechaInicio = $request->query('fechaInicio', Carbon::now()->startOfMonth()->toDateString());
         $fechaFin = $request->query('fechaFin', Carbon::now()->toDateString());
-        $sucursalId = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalSolicitada = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
         $usuarioId = $request->filled('usuario_id') ? (int) $request->query('usuario_id') : null;
         $cajaId = $request->filled('caja_id') ? (int) $request->query('caja_id') : null;
 
-        $sucursal = $sucursalId ? Sucursal::find($sucursalId) : null;
+        $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
         $usuarioFiltro = $usuarioId ? User::find($usuarioId) : null;
         $cajaFiltro = $cajaId ? Caja::find($cajaId) : null;
 
@@ -128,7 +130,7 @@ class ReportePdfController extends Controller
             ->with(['usuarioCreador', 'caja', 'pagos', 'detalles.lote', 'detalles.producto'])
             ->where('estado', 'VALIDADA')
             ->whereBetween('fecha', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
-            ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+            ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
             ->when($usuarioId, fn ($q) => $q->where('usuario_creador_id', $usuarioId))
             ->when($cajaId, fn ($q) => $q->where('caja_id', $cajaId))
             ->orderBy('fecha', 'asc')
@@ -205,17 +207,18 @@ class ReportePdfController extends Controller
 
         $fechaInicio = $request->query('fechaInicio', Carbon::now()->startOfMonth()->toDateString());
         $fechaFin = $request->query('fechaFin', Carbon::now()->toDateString());
-        $sucursalId = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalSolicitada = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
         $usuarioId = $request->filled('usuario_id') ? (int) $request->query('usuario_id') : null;
         $estadoCaja = $request->filled('estado') ? trim($request->query('estado')) : null;
 
-        $sucursal = $sucursalId ? Sucursal::find($sucursalId) : null;
+        $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
         $usuarioFiltro = $usuarioId ? User::find($usuarioId) : null;
 
         $cajas = Caja::query()
             ->with(['usuario', 'sucursal', 'puntoVenta', 'pagos.factura'])
             ->when($usuarioId, fn ($q) => $q->where('usuario_id', $usuarioId))
-            ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+            ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
             ->when($estadoCaja, fn ($q) => $q->where('estado', $estadoCaja))
             ->where(function ($q) use ($fechaInicio, $fechaFin) {
                 $q->whereBetween('fecha_apertura', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
@@ -295,9 +298,10 @@ class ReportePdfController extends Controller
 
         $fechaInicio = $request->query('fechaInicio', Carbon::now()->startOfMonth()->toDateString());
         $fechaFin = $request->query('fechaFin', Carbon::now()->toDateString());
-        $sucursalId = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalSolicitada = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
 
-        $sucursal = $sucursalId ? Sucursal::find($sucursalId) : null;
+        $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
 
         $clientesData = Factura::query()
             ->select('cliente_id')
@@ -310,7 +314,7 @@ class ReportePdfController extends Controller
             ->where('estado', 'VALIDADA')
             ->whereNotNull('cliente_id')
             ->whereBetween('fecha', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
-            ->when($sucursalId, fn ($q) => $q->where('sucursal_id', $sucursalId))
+            ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
             ->groupBy('cliente_id')
             ->orderByDesc('total_facturas')
             ->orderByDesc('total_comprado')

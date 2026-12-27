@@ -142,6 +142,15 @@ class EventosSignificativos extends Component
             'descripcion.required' => 'La descripción o justificación es obligatoria.',
         ]);
 
+        if (Auth::user() && ! Auth::user()->puedeFiltrarSucursales()) {
+            $pv = PuntoVenta::findOrFail($this->punto_venta_id);
+            abort_if(
+                (int) $pv->sucursal_id !== Auth::user()->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para registrar eventos en puntos de venta de otra sucursal.'
+            );
+        }
+
         $res = $siatService->registrarEventoSignificativo(
             $this->tipo_evento_significativo_id,
             $this->punto_venta_id,
@@ -161,9 +170,24 @@ class EventosSignificativos extends Component
         }
     }
 
+    private function autorizarSucursalEvento(EventoSignificativo $evento): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            abort_if(
+                (int) $evento->puntoVenta?->sucursal_id !== $user->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para gestionar eventos significativos de otra sucursal.'
+            );
+        }
+    }
+
     public function verDetalle(int $id): void
     {
         abort_if(! Auth::user()?->tienePermiso('sincronizacion.eventos.ver'), 403, 'No tiene permiso para consultar eventos significativos.');
+
+        $evento = EventoSignificativo::with('puntoVenta')->findOrFail($id);
+        $this->autorizarSucursalEvento($evento);
 
         $this->detalleEventoId = $id;
         $this->showDetalleModal = true;
@@ -178,6 +202,9 @@ class EventosSignificativos extends Component
     public function abrirModalPaquete(int $eventoId): void
     {
         abort_if(! Auth::user()?->tienePermiso('sincronizacion.paquetes.enviar'), 403, 'No tiene permiso para gestionar paquetes de contingencia.');
+
+        $evento = EventoSignificativo::with('puntoVenta')->findOrFail($eventoId);
+        $this->autorizarSucursalEvento($evento);
 
         $this->paqueteEventoId = $eventoId;
         $this->showPaqueteModal = true;
@@ -199,6 +226,9 @@ class EventosSignificativos extends Component
             return;
         }
 
+        $evento = EventoSignificativo::with('puntoVenta')->findOrFail($this->paqueteEventoId);
+        $this->autorizarSucursalEvento($evento);
+
         try {
             $res = $siatService->enviarPaqueteContingencia($this->paqueteEventoId);
 
@@ -218,6 +248,11 @@ class EventosSignificativos extends Component
     public function validarPaquete(int $paqueteId, SiatFacturacionService $siatService): void
     {
         abort_if(! Auth::user()?->tienePermiso('sincronizacion.paquetes.validar'), 403, 'No tiene permiso para validar paquetes en el SIAT.');
+
+        $paquete = PaqueteFactura::with('eventoSignificativo.puntoVenta')->findOrFail($paqueteId);
+        if ($paquete->eventoSignificativo) {
+            $this->autorizarSucursalEvento($paquete->eventoSignificativo);
+        }
 
         try {
             $res = $siatService->validarPaqueteFactura($paqueteId);
@@ -241,8 +276,17 @@ class EventosSignificativos extends Component
     {
         abort_if(! Auth::user()?->tienePermiso('sincronizacion.paquetes.validar'), 403, 'No tiene permiso para validar paquetes en el SIAT.');
 
-        $paquetesPendientes = PaqueteFactura::whereIn('codigo_estado', [901, null])
-            ->orWhere('estado', 'PENDIENTE')
+        $user = Auth::user();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro(null) : null;
+
+        $paquetesPendientes = PaqueteFactura::query()
+            ->where(function ($q) {
+                $q->whereIn('codigo_estado', [901, null])
+                    ->orWhere('estado', 'PENDIENTE');
+            })
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->whereHas('eventoSignificativo.puntoVenta', fn ($pq) => $pq->where('sucursal_id', $sucursalEfectivaId));
+            })
             ->get();
 
         if ($paquetesPendientes->isEmpty()) {
@@ -288,8 +332,24 @@ class EventosSignificativos extends Component
     {
         abort_if(! Auth::user()?->tienePermiso('sincronizacion.eventos.ver'), 403, 'No tienes permiso para ver contingencias y eventos significativos.');
 
+        $user = Auth::user();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro(null) : null;
+
+        $paquetesPendientesCount = PaqueteFactura::query()
+            ->where(function ($q) {
+                $q->whereIn('codigo_estado', [901, null])
+                    ->orWhere('estado', 'PENDIENTE');
+            })
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->whereHas('eventoSignificativo.puntoVenta', fn ($pq) => $pq->where('sucursal_id', $sucursalEfectivaId));
+            })
+            ->count();
+
         $query = EventoSignificativo::query()
             ->with(['tipoEvento', 'puntoVenta.sucursal', 'usuarioCreador', 'cufdActivo', 'cufdEvento', 'paquetes', 'facturas'])
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->whereHas('puntoVenta', fn ($pq) => $pq->where('sucursal_id', $sucursalEfectivaId));
+            })
             ->when($this->search !== '', function ($q) {
                 $term = '%'.trim($this->search).'%';
                 $q->where(function ($sub) use ($term) {
@@ -306,14 +366,22 @@ class EventosSignificativos extends Component
 
         $eventos = $query->paginate($this->perPage);
 
-        $puntosVenta = PuntoVenta::with('sucursal')->orderBy('codigo', 'asc')->get();
+        $puntosVenta = PuntoVenta::with('sucursal')
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
+            ->orderBy('codigo', 'asc')
+            ->get();
         $tiposEvento = TipoEventoSignificativo::orderBy('codigo_clasificador', 'asc')->get();
 
-        // KPIs de eventos
-        $totalEventos = EventoSignificativo::count();
-        $eventosHoy = EventoSignificativo::whereDate('created_at', today())->count();
-        $eventosPv1 = EventoSignificativo::whereHas('puntoVenta', fn ($q) => $q->where('codigo', 1))->count();
-        $eventosPv0 = EventoSignificativo::whereHas('puntoVenta', fn ($q) => $q->where('codigo', 0))->count();
+        // KPIs de eventos filtrados por sucursal efectiva
+        $baseKpiEventos = EventoSignificativo::query()
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->whereHas('puntoVenta', fn ($pq) => $pq->where('sucursal_id', $sucursalEfectivaId));
+            });
+
+        $totalEventos = (clone $baseKpiEventos)->count();
+        $eventosHoy = (clone $baseKpiEventos)->whereDate('created_at', today())->count();
+        $eventosPv1 = (clone $baseKpiEventos)->whereHas('puntoVenta', fn ($q) => $q->where('codigo', 1))->count();
+        $eventosPv0 = (clone $baseKpiEventos)->whereHas('puntoVenta', fn ($q) => $q->where('codigo', 0))->count();
 
         $eventoDetalle = $this->detalleEventoId
             ? EventoSignificativo::with(['tipoEvento', 'puntoVenta.sucursal', 'usuarioCreador', 'cufdActivo', 'cufdEvento'])->find($this->detalleEventoId)
@@ -357,6 +425,7 @@ class EventosSignificativos extends Component
             'eventoDetalle' => $eventoDetalle,
             'eventoPaquete' => $eventoPaquete,
             'facturasContingencia' => $facturasContingencia,
+            'paquetesPendientesCount' => $paquetesPendientesCount,
             'kpis' => [
                 'total' => $totalEventos,
                 'hoy' => $eventosHoy,

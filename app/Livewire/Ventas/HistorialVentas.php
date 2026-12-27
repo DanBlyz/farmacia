@@ -33,6 +33,8 @@ class HistorialVentas extends Component
 
     public string $filtroEstado = '';
 
+    public string $filtroTipoDocumento = ''; // '', 'FACTURA', 'RECIBO'
+
     public ?string $fechaInicio = null;
 
     public ?string $fechaFin = null;
@@ -52,9 +54,31 @@ class HistorialVentas extends Component
 
     public ?int $facturaAnularId = null;
 
+    public bool $facturaAnularEsRecibo = false;
+
     public int $motivoAnulacionId = 1; // 1 = Factura mal emitida, 2 = Datos incorrectos, 3 = Factura devuelta
 
     public string $motivoAnulacionTexto = '';
+
+    public function mount(): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+    }
+
+    private function autorizarSucursalFactura(Factura $factura): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            abort_if(
+                (int) $factura->sucursal_id !== $user->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para gestionar facturas de otra sucursal.'
+            );
+        }
+    }
 
     public function updatedSearch(): void
     {
@@ -68,10 +92,20 @@ class HistorialVentas extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
     public function updatedFiltroEstado(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFiltroTipoDocumento(): void
     {
         $this->resetPage();
     }
@@ -89,72 +123,120 @@ class HistorialVentas extends Component
     public function verDetalle(int $id): void
     {
         abort_if(! Auth::user()?->tienePermiso('ventas.facturas.ver'), 403, 'No tiene permiso para ver detalles de facturas.');
+        $factura = Factura::findOrFail($id);
+        $this->autorizarSucursalFactura($factura);
         $this->facturaDetalleId = $id;
         $this->showDetalleModal = true;
     }
 
     public function reimprimirFactura(int $id): void
     {
-        abort_if(! Auth::user()?->tienePermiso('ventas.facturas.imprimir'), 403, 'No tiene permiso para imprimir facturas.');
+        $factura = Factura::findOrFail($id);
+        $this->autorizarSucursalFactura($factura);
+
+        if ($factura->esRecibo()) {
+            abort_if(
+                ! Auth::user()?->tienePermiso('ventas.facturas.imprimir') && ! Auth::user()?->tienePermiso('ventas.recibos.ver'),
+                403,
+                'No tiene permiso para imprimir recibos.'
+            );
+            $urlImpresion = route('ventas.recibo.imprimir', $id);
+        } else {
+            abort_if(! Auth::user()?->tienePermiso('ventas.facturas.imprimir'), 403, 'No tiene permiso para imprimir facturas.');
+            $urlImpresion = route('ventas.factura.imprimir', $id);
+        }
+
         $this->facturaImpresionId = $id;
         $this->showImpresionModal = true;
-        $this->dispatch('abrir-ticket-flotante', url: route('ventas.factura.imprimir', $id));
+        $this->dispatch('abrir-ticket-flotante', url: $urlImpresion);
     }
 
     public function abrirModalAnulacion(int $id): void
     {
-        abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular'), 403, 'No tiene permiso para anular facturas.');
-
         $factura = Factura::findOrFail($id);
+        $this->autorizarSucursalFactura($factura);
+
+        if ($factura->esRecibo()) {
+            abort_if(
+                ! Auth::user()?->tienePermiso('ventas.recibos.anular') && ! Auth::user()?->tienePermiso('ventas.facturas.anular'),
+                403,
+                'No tiene permiso para anular recibos.'
+            );
+        } else {
+            abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular'), 403, 'No tiene permiso para anular facturas.');
+        }
+
         if ($factura->estado === 'ANULADA') {
-            $this->dispatch('swal-alert', icon: 'info', title: 'Factura Ya Anulada', message: 'Esta factura ya se encuentra en estado anulada.');
+            $tipo = $factura->esRecibo() ? 'Recibo' : 'Factura';
+            $this->dispatch('swal-alert', icon: 'info', title: "{$tipo} Ya Anulado(a)", message: 'Este comprobante ya se encuentra en estado anulado.');
 
             return;
         }
 
         $this->facturaAnularId = $id;
+        $this->facturaAnularEsRecibo = $factura->esRecibo();
         $this->motivoAnulacionId = 1;
-        $this->motivoAnulacionTexto = 'Anulación solicitada por el cajero / devolución';
+        $this->motivoAnulacionTexto = $factura->esRecibo()
+            ? 'Anulación de recibo solicitada por el cajero / devolución'
+            : 'Anulación solicitada por el cajero / devolución';
         $this->showAnulacionModal = true;
     }
 
     public function confirmarAnulacion(SiatFacturacionService $siatService): void
     {
-        abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular'), 403, 'No tiene permiso para anular facturas.');
-
         $this->validate([
             'facturaAnularId' => 'required|exists:facturas,id',
-            'motivoAnulacionId' => 'required|integer',
             'motivoAnulacionTexto' => 'required|string|min:4|max:255',
         ]);
 
         $factura = Factura::with(['detalles', 'caja', 'pagos'])->findOrFail($this->facturaAnularId);
+        $this->autorizarSucursalFactura($factura);
+        $esRecibo = $factura->esRecibo();
+
+        if ($esRecibo) {
+            abort_if(
+                ! Auth::user()?->tienePermiso('ventas.recibos.anular') && ! Auth::user()?->tienePermiso('ventas.facturas.anular'),
+                403,
+                'No tiene permiso para anular recibos.'
+            );
+        } else {
+            abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular'), 403, 'No tiene permiso para anular facturas.');
+            $this->validate([
+                'motivoAnulacionId' => 'required|integer',
+            ]);
+        }
 
         if ($factura->estado === 'ANULADA') {
             $this->showAnulacionModal = false;
-            $this->dispatch('swal-alert', icon: 'info', title: 'Factura Ya Anulada', message: 'La factura ya fue anulada previamente.');
+            $this->dispatch('swal-alert', icon: 'info', title: 'Comprobante Ya Anulado', message: 'Este comprobante ya fue anulado previamente.');
 
             return;
         }
 
-        // 1. Invocar anulación ante el WebService del SIAT si aplica
-        $resSiat = $siatService->anularFacturaSiat($factura, $this->motivoAnulacionId);
-        if (! $resSiat['success']) {
-            $this->dispatch('swal-alert', icon: 'error', title: 'Rechazo SIAT', message: $resSiat['mensaje']);
+        $resSiat = null;
 
-            return;
+        // 1. Invocar anulación ante el WebService del SIAT únicamente si es Factura fiscal (NO para recibos)
+        if (! $esRecibo) {
+            $resSiat = $siatService->anularFacturaSiat($factura, $this->motivoAnulacionId);
+            if (! $resSiat['success']) {
+                $this->dispatch('swal-alert', icon: 'error', title: 'Rechazo SIAT', message: $resSiat['mensaje']);
+
+                return;
+            }
         }
 
-        // 2. Transacción de Base de Datos: Regularización de Stock y Kardex
+        // 2. Transacción de Base de Datos: Regularización de Stock, Kardex y Caja
         DB::beginTransaction();
         try {
             $fechaAnulacion = now();
+            $etiquetaDoc = $esRecibo ? 'Recibo' : 'Factura';
+            $numeroDoc = $factura->numeroComprobante();
 
-            // Actualizar factura
+            // Actualizar comprobante
             $factura->estado = 'ANULADA';
-            $factura->codigo_descripcion = $resSiat['codigo_transaccion'] ?? 'ANULADA';
+            $factura->codigo_descripcion = $esRecibo ? 'RECIBO_ANULADO' : ($resSiat['codigo_transaccion'] ?? 'ANULADA');
             $factura->fecha_anulacion = $fechaAnulacion;
-            $factura->motivo_anulacion_id = $this->motivoAnulacionId;
+            $factura->motivo_anulacion_id = $esRecibo ? null : $this->motivoAnulacionId;
             $factura->motivo_anulacion_descripcion = trim($this->motivoAnulacionTexto);
             $factura->usuario_modificador_id = Auth::id();
             $factura->save();
@@ -185,7 +267,7 @@ class HistorialVentas extends Component
                             'numero_lote' => $lote->numero_lote,
                             'fecha_caducidad' => $lote->fecha_vencimiento,
                             'fecha' => $fechaAnulacion,
-                            'descripcion' => "Devolución a inventario por anulación de Factura N° {$factura->numero_factura} [Motivo: {$this->motivoAnulacionTexto}]",
+                            'descripcion' => "Devolución a inventario por anulación de {$etiquetaDoc} N° {$numeroDoc} [Motivo: {$this->motivoAnulacionTexto}]",
                             'precio_compra' => (float) $lote->precio_compra,
                             'precio_venta' => (float) $det->precio,
                             'estado' => 'ACTIVO',
@@ -199,11 +281,9 @@ class HistorialVentas extends Component
             if ($factura->caja_id) {
                 $caja = Caja::find($factura->caja_id);
                 if ($caja && in_array($caja->estado, ['ABIERTA', 'Abierta'])) {
-                    // Descontar del total de ventas y saldo
                     $totalFactura = (float) $factura->total;
                     $caja->total_venta = max(0, (float) $caja->total_venta - $totalFactura);
 
-                    // Ajustar por tipo de pago registrado
                     foreach ($factura->pagos as $p) {
                         $montoPagoNeto = (float) $p->monto - (float) ($p->cambio ?? 0);
                         if ($p->tipo_pago === 'EFECTIVO') {
@@ -222,12 +302,13 @@ class HistorialVentas extends Component
             DB::commit();
 
             $this->showAnulacionModal = false;
-            $msg = "Factura N° {$factura->numero_factura} anulada exitosamente. Stock devuelto a los lotes físicos.";
+            $this->facturaAnularEsRecibo = false;
+            $msg = "{$etiquetaDoc} N° {$numeroDoc} anulado(a) exitosamente. Stock devuelto a los lotes físicos.";
             session()->flash('message', $msg);
-            $this->dispatch('swal-alert', icon: 'success', title: 'Factura Anulada', message: $msg);
+            $this->dispatch('swal-alert', icon: 'success', title: "{$etiquetaDoc} Anulado(a)", message: $msg);
         } catch (Exception $e) {
             DB::rollBack();
-            Log::error('Error al anular factura: '.$e->getMessage());
+            Log::error('Error al anular comprobante: '.$e->getMessage());
             $this->dispatch('swal-alert', icon: 'error', title: 'Error en Anulación', message: $e->getMessage());
         }
     }
@@ -240,6 +321,14 @@ class HistorialVentas extends Component
         abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular') && ! Auth::user()?->tienePermiso('ventas.facturas.revertir_anulacion'), 403, 'No tiene permiso para revertir anulaciones de facturas.');
 
         $factura = Factura::findOrFail($facturaId);
+        $this->autorizarSucursalFactura($factura);
+
+        if ($factura->esRecibo()) {
+            $this->dispatch('swal-alert', icon: 'warning', title: 'Operación No Aplicable', message: 'La reversión de anulación ante el SIAT aplica únicamente a facturas fiscales, no a recibos internos.');
+
+            return;
+        }
+
         $this->dispatch('swal:confirm', [
             'title' => '¿Revertir Anulación?',
             'text' => "Se enviará la reversión de anulación de la Factura N° {$factura->numero_factura} ante el SIAT y se restaurará el estado de la venta. ¿Desea continuar?",
@@ -260,6 +349,13 @@ class HistorialVentas extends Component
         abort_if(! Auth::user()?->tienePermiso('ventas.facturas.anular') && ! Auth::user()?->tienePermiso('ventas.facturas.revertir_anulacion'), 403, 'No tiene permiso para revertir anulaciones de facturas.');
 
         $factura = Factura::with(['detalles.lote', 'caja', 'pagos'])->findOrFail($facturaId);
+        $this->autorizarSucursalFactura($factura);
+
+        if ($factura->esRecibo()) {
+            $this->dispatch('swal-alert', icon: 'warning', title: 'Operación No Aplicable', message: 'La reversión de anulación ante el SIAT aplica únicamente a facturas fiscales, no a recibos internos.');
+
+            return;
+        }
 
         if ($factura->estado !== 'ANULADA') {
             $this->dispatch('swal-alert', icon: 'warning', title: 'Operación Inválida', message: 'Solo se puede revertir la anulación de facturas en estado ANULADA.');
@@ -380,6 +476,13 @@ class HistorialVentas extends Component
         abort_if(! Auth::user()?->tienePermiso('ventas.facturas.ver'), 403, 'No tiene permiso para gestionar facturas.');
 
         $factura = Factura::with(['detalles', 'cufd', 'sucursal', 'puntoVenta'])->findOrFail($id);
+        $this->autorizarSucursalFactura($factura);
+
+        if ($factura->esRecibo()) {
+            $this->dispatch('swal-alert', icon: 'info', title: 'Recibo Interno', message: 'Los recibos internos no se envían al Servicio de Impuestos Nacionales (SIAT).');
+
+            return;
+        }
 
         if ($factura->estado === 'VALIDADA') {
             $this->dispatch('swal-alert', icon: 'info', title: 'Factura Validada', message: 'Esta factura ya fue validada por el SIAT.');
@@ -429,23 +532,49 @@ class HistorialVentas extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro($this->filtroSucursalId) : $this->filtroSucursalId;
+
+        if ($user && ! $puedeFiltrarSucursales) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $query = Factura::with(['cliente', 'sucursal', 'puntoVenta', 'usuarioCreador'])
             ->when($this->search, function ($q) {
                 $q->where(function ($sub) {
                     $sub->where('numero_factura', 'like', "%{$this->search}%")
+                        ->orWhere('numero_recibo', 'like', "%{$this->search}%")
                         ->orWhere('nit', 'like', "%{$this->search}%")
                         ->orWhere('razon_social', 'like', "%{$this->search}%")
                         ->orWhere('cuf', 'like', "%{$this->search}%");
                 });
             })
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
+            ->when($this->filtroTipoDocumento === 'FACTURA', function ($q) {
+                $q->where(function ($sub) {
+                    $sub->where('facturado', '!=', 'NO')->orWhereNull('facturado');
+                })->whereNotNull('numero_factura');
+            })
+            ->when($this->filtroTipoDocumento === 'RECIBO', function ($q) {
+                $q->where(function ($sub) {
+                    $sub->where('facturado', 'NO')->orWhereNotNull('numero_recibo');
+                });
+            })
             ->when($this->filtroEstado, fn ($q) => $q->where('estado', $this->filtroEstado))
             ->when($this->fechaInicio, fn ($q) => $q->whereDate('fecha', '>=', $this->fechaInicio))
             ->when($this->fechaFin, fn ($q) => $q->whereDate('fecha', '<=', $this->fechaFin))
-            // ->where('punto_venta_id', 2)
             ->orderBy('id', 'desc');
 
         $facturas = $query->paginate($this->perPage);
+
+        // KPIs filtrados por la sucursal efectiva
+        $baseKpi = Factura::query()->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId));
+        $totalEmitidas = (clone $baseKpi)->count();
+        $totalMonto = (float) (clone $baseKpi)->where('estado', '!=', 'ANULADA')->sum('total');
+        $totalAnuladas = (clone $baseKpi)->where('estado', 'ANULADA')->count();
+        $totalValidadas = (clone $baseKpi)->where('estado', 'VALIDADA')->count();
 
         $sucursales = Sucursal::orderBy('codigo_sucursal', 'asc')->get();
         $facturaSeleccionada = $this->facturaDetalleId ? Factura::with(['detalles.lote', 'pagos', 'cliente', 'sucursal', 'usuarioCreador'])->find($this->facturaDetalleId) : null;
@@ -455,6 +584,12 @@ class HistorialVentas extends Component
         return view('livewire.ventas.historial-ventas', [
             'facturas' => $facturas,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
+            'totalEmitidas' => $totalEmitidas,
+            'totalMonto' => $totalMonto,
+            'totalAnuladas' => $totalAnuladas,
+            'totalValidadas' => $totalValidadas,
             'facturaSeleccionada' => $facturaSeleccionada,
             'facturaImpresion' => $facturaImpresion,
             'motivosAnulacion' => $motivosAnulacion,

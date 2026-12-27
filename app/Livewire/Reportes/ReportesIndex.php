@@ -65,14 +65,28 @@ class ReportesIndex extends Component
             $this->fechaFin = Carbon::now()->toDateString();
         }
 
-        // Auto-seleccionar sucursal del usuario si no es admin
+        // Forzar sucursal del usuario si no cuenta con el permiso de filtro multi-sucursal
         $user = Auth::user();
-        if ($user && ! $user->esAdmin() && $user->puntoVenta?->sucursal_id && ! $this->filtroSucursalId) {
-            $this->filtroSucursalId = $user->puntoVenta->sucursal_id;
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
         }
 
         // Verificar permisos y fijar tab inicial permitido
         $this->asegurarTabPermitido();
+    }
+
+    private function sucursalEfectivaId(): ?int
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return $this->filtroSucursalId;
+        }
+
+        if (! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
+        return $user->resolverSucursalFiltro($this->filtroSucursalId);
     }
 
     public function cambiarTab(string $nuevoTab): void
@@ -90,6 +104,11 @@ class ReportesIndex extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
@@ -138,6 +157,12 @@ class ReportesIndex extends Component
         $this->filtroEstadoCaja = '';
         $this->fechaInicio = Carbon::now()->startOfMonth()->toDateString();
         $this->fechaFin = Carbon::now()->toDateString();
+
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
@@ -171,10 +196,15 @@ class ReportesIndex extends Component
      */
     public function obtenerUrlPdf(): string
     {
+        $user = Auth::user();
+        $sucursalParam = ($user && ! $user->puedeFiltrarSucursales())
+            ? $user->sucursalAsignadaId()
+            : $this->filtroSucursalId;
+
         $params = [
             'fechaInicio' => $this->fechaInicio,
             'fechaFin' => $this->fechaFin,
-            'sucursal_id' => $this->filtroSucursalId,
+            'sucursal_id' => $sucursalParam,
         ];
 
         return match ($this->tab) {
@@ -196,6 +226,11 @@ class ReportesIndex extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $this->sucursalEfectivaId();
+
         $sucursales = Sucursal::orderBy('nombre')->get();
         $usuarios = User::orderBy('name')->get();
         $productosLista = Producto::where('estado', 'ACTIVO')->orderBy('nombre')->get(['id', 'nombre', 'codigo', 'codigo_barras']);
@@ -205,17 +240,19 @@ class ReportesIndex extends Component
         $kpis = [];
 
         if ($this->tab === 'inventario') {
-            [$data, $kpis] = $this->obtenerDatosInventario();
+            [$data, $kpis] = $this->obtenerDatosInventario($sucursalEfectivaId);
         } elseif ($this->tab === 'utilidades') {
-            [$data, $kpis] = $this->obtenerDatosUtilidades();
+            [$data, $kpis] = $this->obtenerDatosUtilidades($sucursalEfectivaId);
         } elseif ($this->tab === 'cajas') {
-            [$data, $kpis] = $this->obtenerDatosCajas();
+            [$data, $kpis] = $this->obtenerDatosCajas($sucursalEfectivaId);
         } elseif ($this->tab === 'clientes') {
-            [$data, $kpis] = $this->obtenerDatosClientes();
+            [$data, $kpis] = $this->obtenerDatosClientes($sucursalEfectivaId);
         }
 
         return view('livewire.reportes.reportes-index', [
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
             'usuarios' => $usuarios,
             'productosLista' => $productosLista,
             'items' => $data,
@@ -226,7 +263,7 @@ class ReportesIndex extends Component
     /**
      * Reporte 1: Inventario (Ingresos, Salidas, Stock Inicial y Final, Valuación Compra y Venta).
      */
-    private function obtenerDatosInventario(): array
+    private function obtenerDatosInventario(?int $sucursalEfectivaId): array
     {
         $query = Producto::query()
             ->with(['proveedor'])
@@ -249,20 +286,20 @@ class ReportesIndex extends Component
         foreach ($paginator->items() as $prod) {
             $movsPrevios = Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+                ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
                 ->where('fecha', '<', $this->fechaInicio.' 00:00:00');
 
             $stockInicial = max(0, (float) ($movsPrevios->sum('ingreso') - $movsPrevios->sum('salida')));
 
             $ingresos = (float) Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+                ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
                 ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
                 ->sum('ingreso');
 
             $salidas = (float) Movimiento::query()
                 ->where('producto_id', $prod->id)
-                ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+                ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
                 ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
                 ->sum('salida');
 
@@ -285,7 +322,7 @@ class ReportesIndex extends Component
 
         // Totales globales del periodo
         $movimientosPeriodo = Movimiento::query()
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroProductoId, fn ($q) => $q->where('producto_id', $this->filtroProductoId))
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59']);
 
@@ -318,13 +355,13 @@ class ReportesIndex extends Component
     /**
      * Reporte 2: Utilidades (Facturas validadas, Cajero, Caja, Costos de Lote, Ganancia y Desglose por Pago).
      */
-    private function obtenerDatosUtilidades(): array
+    private function obtenerDatosUtilidades(?int $sucursalEfectivaId): array
     {
         $baseQuery = Factura::query()
             ->with(['usuarioCreador', 'caja', 'pagos', 'detalles.lote', 'detalles.producto'])
             ->where('estado', 'VALIDADA')
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroUsuarioUtilidadId, fn ($q) => $q->where('usuario_creador_id', $this->filtroUsuarioUtilidadId))
             ->when($this->filtroCajaUtilidadId, fn ($q) => $q->where('caja_id', $this->filtroCajaUtilidadId))
             ->when($this->search, function ($q) {
@@ -370,7 +407,7 @@ class ReportesIndex extends Component
             ->with(['pagos', 'detalles.lote', 'detalles.producto'])
             ->where('estado', 'VALIDADA')
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroUsuarioUtilidadId, fn ($q) => $q->where('usuario_creador_id', $this->filtroUsuarioUtilidadId))
             ->when($this->filtroCajaUtilidadId, fn ($q) => $q->where('caja_id', $this->filtroCajaUtilidadId))
             ->get();
@@ -420,12 +457,12 @@ class ReportesIndex extends Component
     /**
      * Reporte 3: Control de Cajas (Turnos, Aperturas, Cierres, Medios de Pago y Cuadre de Arqueo).
      */
-    private function obtenerDatosCajas(): array
+    private function obtenerDatosCajas(?int $sucursalEfectivaId): array
     {
         $baseQuery = Caja::query()
             ->with(['usuario', 'sucursal', 'puntoVenta', 'pagos.factura'])
             ->when($this->filtroUsuarioCajaId, fn ($q) => $q->where('usuario_id', $this->filtroUsuarioCajaId))
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroEstadoCaja, fn ($q) => $q->where('estado', $this->filtroEstadoCaja))
             ->where(function ($q) {
                 $q->whereBetween('fecha_apertura', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
@@ -470,7 +507,7 @@ class ReportesIndex extends Component
         $todasCajas = Caja::query()
             ->with(['pagos.factura'])
             ->when($this->filtroUsuarioCajaId, fn ($q) => $q->where('usuario_id', $this->filtroUsuarioCajaId))
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroEstadoCaja, fn ($q) => $q->where('estado', $this->filtroEstadoCaja))
             ->where(function ($q) {
                 $q->whereBetween('fecha_apertura', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
@@ -517,7 +554,7 @@ class ReportesIndex extends Component
     /**
      * Reporte 4: Clientes Frecuentes (Ranking por Frecuencia, Monto Acumulado y Ticket Promedio).
      */
-    private function obtenerDatosClientes(): array
+    private function obtenerDatosClientes(?int $sucursalEfectivaId): array
     {
         $baseQuery = Factura::query()
             ->select('cliente_id')
@@ -530,7 +567,7 @@ class ReportesIndex extends Component
             ->where('estado', 'VALIDADA')
             ->whereNotNull('cliente_id')
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->search, function ($q) {
                 $termino = trim($this->search);
                 $q->where(function ($sub) use ($termino) {
@@ -566,7 +603,7 @@ class ReportesIndex extends Component
             ->where('estado', 'VALIDADA')
             ->whereNotNull('cliente_id')
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
-            ->when($this->filtroSucursalId, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId))
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->selectRaw('COUNT(id) as total_facturas, SUM(total) as total_comprado')
             ->first();
 

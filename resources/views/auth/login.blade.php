@@ -47,11 +47,11 @@
                 <label for="password" class="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                     Contraseña
                 </label>
-                @if (Route::has('password.request'))
+                {{-- @if (Route::has('password.request'))
                     <a class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300 transition duration-150 underline decoration-teal-500/30 hover:decoration-teal-500" href="{{ route('password.request') }}">
                         ¿Olvidaste tu contraseña?
                     </a>
-                @endif
+                @endif --}}
             </div>
             <div class="relative rounded-xl shadow-sm">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">

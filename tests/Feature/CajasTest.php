@@ -2,9 +2,12 @@
 
 use App\Livewire\Cajas\ControlCajas;
 use App\Models\Caja;
+use App\Models\Permiso;
 use App\Models\PuntoVenta;
+use App\Models\Rol;
 use App\Models\Sucursal;
 use App\Models\User;
+use Database\Seeders\PermisoSeeder;
 use Livewire\Livewire;
 
 test('unauthorized users cannot visit the cajas control page', function () {
@@ -143,4 +146,79 @@ test('can perform closure and reconciliation of cash register with difference ca
         ->and((float) $cajaActualizada->monto_cierre)->toBe(355.00)
         ->and($cajaActualizada->fecha_cierre)->not->toBeNull()
         ->and($cajaActualizada->descripcion_cierre)->toContain('Sobrante');
+});
+
+test('non-admin user without cajas.control.ver-todas only sees own cash registers and cannot close others', function () {
+    $this->seed(PermisoSeeder::class);
+
+    $sucursal = Sucursal::factory()->create();
+    $puntoVenta = PuntoVenta::create([
+        'sucursal_id' => $sucursal->id,
+        'nombre' => 'PV Central',
+        'codigo' => 0,
+        'estado' => 'ACTIVO',
+    ]);
+
+    $rolVendedor = Rol::firstOrCreate(['nombre' => 'VENDEDOR']);
+    $vendedor1 = User::factory()->create([
+        'rol_id' => $rolVendedor->id,
+        'punto_venta_id' => $puntoVenta->id,
+        'estado' => 'ACTIVO',
+    ]);
+    $vendedor2 = User::factory()->create([
+        'rol_id' => $rolVendedor->id,
+        'punto_venta_id' => $puntoVenta->id,
+        'estado' => 'ACTIVO',
+    ]);
+
+    $permisos = Permiso::whereIn('nombre', ['cajas.control.ver', 'cajas.control.cerrar'])->pluck('id')->toArray();
+    $vendedor1->permisos()->sync($permisos);
+
+    Caja::create([
+        'usuario_id' => $vendedor1->id,
+        'sucursal_id' => $sucursal->id,
+        'punto_venta_id' => $puntoVenta->id,
+        'fecha_apertura' => now(),
+        'monto_apertura' => 100.00,
+        'descripcion' => 'Turno propio del vendedor uno',
+        'estado' => 'ABIERTA',
+    ]);
+
+    $cajaOtro = Caja::create([
+        'usuario_id' => $vendedor2->id,
+        'sucursal_id' => $sucursal->id,
+        'punto_venta_id' => $puntoVenta->id,
+        'fecha_apertura' => now(),
+        'monto_apertura' => 200.00,
+        'descripcion' => 'Turno ajeno del vendedor dos',
+        'estado' => 'ABIERTA',
+    ]);
+
+    // Sin permiso cajas.control.ver-todas: solo ve su propia caja y no puede cerrar la ajena
+    Livewire::actingAs($vendedor1)
+        ->test(ControlCajas::class)
+        ->assertSee('Turno propio del vendedor uno')
+        ->assertDontSee('Turno ajeno del vendedor dos')
+        ->assertSee('Solo mis cajas')
+        ->call('abrirModalCierre', $cajaOtro->id)
+        ->assertStatus(403);
+
+    // Al otorgar cajas.control.ver-todas: puede visualizar las cajas de otros usuarios en su sucursal
+    $permisoVerTodas = Permiso::where('nombre', 'cajas.control.ver-todas')->firstOrFail();
+    $vendedor1->permisos()->attach($permisoVerTodas->id);
+    $vendedor1->refresh();
+
+    Livewire::actingAs($vendedor1)
+        ->test(ControlCajas::class)
+        ->assertSee('Turno propio del vendedor uno')
+        ->assertSee('Turno ajeno del vendedor dos')
+        ->assertDontSee('Solo mis cajas');
+
+    // Un administrador siempre visualiza todas las cajas sin requerir asignación explícita
+    $admin = User::factory()->admin()->create(['punto_venta_id' => $puntoVenta->id]);
+    Livewire::actingAs($admin)
+        ->test(ControlCajas::class)
+        ->assertSee('Turno propio del vendedor uno')
+        ->assertSee('Turno ajeno del vendedor dos')
+        ->assertDontSee('Solo mis cajas');
 });

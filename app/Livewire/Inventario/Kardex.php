@@ -86,6 +86,11 @@ class Kardex extends Component
 
     public function updatedFiltroSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->resetPage();
     }
 
@@ -116,11 +121,24 @@ class Kardex extends Component
 
     public function updatedNuevoSucursalId(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->nuevoSucursalId = $user->sucursalAsignadaId();
+        }
+
         $this->nuevoLoteId = null;
     }
 
     public function mount(): void
     {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+            $this->nuevoSucursalId = $user->sucursalAsignadaId();
+
+            return;
+        }
+
         $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
         if ($primeraSucursal) {
             $this->nuevoSucursalId = $primeraSucursal->id;
@@ -132,9 +150,14 @@ class Kardex extends Component
         abort_if(! Auth::user()?->tienePermiso('inventario.kardex.crear'), 403, 'No tiene permiso para registrar ajustes de Kardex.');
 
         $this->resetAjusteForm();
-        $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
-        if ($primeraSucursal) {
-            $this->nuevoSucursalId = $primeraSucursal->id;
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->nuevoSucursalId = $user->sucursalAsignadaId();
+        } else {
+            $primeraSucursal = Sucursal::orderBy('codigo_sucursal', 'asc')->first();
+            if ($primeraSucursal) {
+                $this->nuevoSucursalId = $primeraSucursal->id;
+            }
         }
 
         $this->showModal = true;
@@ -143,6 +166,10 @@ class Kardex extends Component
     public function guardarAjusteKardex(): void
     {
         abort_if(! Auth::user()?->tienePermiso('inventario.kardex.crear'), 403, 'No tiene permiso para asentar ajustes en Kardex.');
+
+        if (Auth::user() && ! Auth::user()->puedeFiltrarSucursales()) {
+            $this->nuevoSucursalId = Auth::user()->sucursalAsignadaId();
+        }
 
         if ($this->esNuevoLote) {
             $this->validate([
@@ -356,6 +383,16 @@ class Kardex extends Component
 
     public function render(): View
     {
+        $user = Auth::user();
+        $puedeFiltrarSucursales = (bool) $user?->puedeFiltrarSucursales();
+        $sucursalAsignada = $user?->sucursalAsignada();
+        $sucursalEfectivaId = $user ? $user->resolverSucursalFiltro($this->filtroSucursalId) : $this->filtroSucursalId;
+
+        if ($user && ! $puedeFiltrarSucursales) {
+            $this->filtroSucursalId = $user->sucursalAsignadaId();
+            $this->nuevoSucursalId = $user->sucursalAsignadaId();
+        }
+
         $query = Movimiento::query()
             ->with(['producto.proveedor', 'sucursal', 'lote', 'usuarioCreador'])
             ->when($this->search !== '', function ($q) {
@@ -375,8 +412,8 @@ class Kardex extends Component
                         });
                 });
             })
-            ->when($this->filtroSucursalId !== null, function ($q) {
-                $q->where('sucursal_id', $this->filtroSucursalId);
+            ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
+                $q->where('sucursal_id', $sucursalEfectivaId);
             })
             ->when($this->filtroProductoId !== null, function ($q) {
                 $q->where('producto_id', $this->filtroProductoId);
@@ -396,7 +433,7 @@ class Kardex extends Component
 
         // Estadísticas para KPIs
         $baseKpi = Movimiento::query()
-            ->when($this->filtroSucursalId !== null, fn ($q) => $q->where('sucursal_id', $this->filtroSucursalId));
+            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId));
 
         $totalMovimientos = (clone $baseKpi)->count();
         $totalIngresos = (clone $baseKpi)->sum('ingreso');
@@ -438,6 +475,8 @@ class Kardex extends Component
             'productosBusqueda' => $productosBusqueda,
             'productoSeleccionado' => $productoSeleccionado,
             'sucursales' => $sucursales,
+            'puedeFiltrarSucursales' => $puedeFiltrarSucursales,
+            'sucursalAsignada' => $sucursalAsignada,
             'lotesDisponibles' => $lotesDisponibles,
             'kpi' => [
                 'total' => $totalMovimientos,
