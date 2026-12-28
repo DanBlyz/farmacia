@@ -105,7 +105,7 @@
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Facturado</span>
+                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Ventas</span>
                     <span class="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
                         <i class="fas fa-receipt text-base"></i>
                     </span>
@@ -114,7 +114,9 @@
                     <div class="text-2xl font-extrabold text-slate-800 dark:text-white">
                         Bs. {{ number_format($kpis['totalVentas'] ?? 0, 2) }}
                     </div>
-                    <p class="text-xs text-slate-400 mt-1">{{ number_format($kpis['cantidadFacturas'] ?? 0, 0) }} facturas validadas</p>
+                    <p class="text-xs text-slate-400 mt-1">
+                        {{ number_format($kpis['cantidadFacturas'] ?? 0, 0) }} comprobantes ({{ $kpis['cantidadFacturasSiat'] ?? 0 }} fact. / {{ $kpis['cantidadRecibos'] ?? 0 }} rec.)
+                    </p>
                 </div>
             </div>
 
@@ -358,6 +360,17 @@
             @elseif ($tab === 'utilidades')
                 <div>
                     <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase mb-1">
+                        Tipo Comprobante
+                    </label>
+                    <select wire:model.live="filtroTipoDocumentoUtilidad"
+                        class="w-full text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white focus:border-teal-500 focus:ring-teal-500">
+                        <option value="">Facturas y Recibos</option>
+                        <option value="FACTURA">Solo Facturas SIAT</option>
+                        <option value="RECIBO">Solo Recibos</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase mb-1">
                         Cajero / Usuario
                     </label>
                     <select wire:model.live="filtroUsuarioUtilidadId"
@@ -424,7 +437,6 @@
                 <select wire:model.live="perPage"
                     class="text-xs rounded-lg border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white py-1 px-2 focus:ring-teal-500 focus:border-teal-500">
                     <option value="10">10</option>
-                    <option value="15">15</option>
                     <option value="25">25</option>
                     <option value="50">50</option>
                     <option value="100">100</option>
@@ -435,7 +447,7 @@
             @if ($tab !== 'cajas')
                 <div class="w-full sm:w-72 relative">
                     <input type="text" wire:model.live.debounce.300ms="search"
-                        placeholder="{{ $tab === 'inventario' ? 'Buscar medicamento / código...' : ($tab === 'utilidades' ? 'Buscar factura / cliente / NIT...' : 'Buscar cliente / NIT...') }}"
+                        placeholder="{{ $tab === 'inventario' ? 'Buscar medicamento / código...' : ($tab === 'utilidades' ? 'Buscar factura, recibo, cliente o NIT...' : 'Buscar cliente / NIT...') }}"
                         class="w-full text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white pl-9 pr-8 focus:border-teal-500 focus:ring-teal-500">
                     <span class="absolute left-3 top-2.5 text-slate-400">
                         <i class="fas fa-search text-xs"></i>
@@ -515,11 +527,11 @@
                     </tbody>
                 </table>
             @elseif ($tab === 'utilidades')
-                <!-- TABLA 2: UTILIDADES & FACTURACIÓN -->
+                <!-- TABLA 2: UTILIDADES & FACTURACIÓN / RECIBOS -->
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
                         <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-slate-500 uppercase text-[11px] tracking-wider font-semibold">
-                            <th class="py-3 px-4 text-center">N° Factura</th>
+                            <th class="py-3 px-4 text-center">Comprobante</th>
                             <th class="py-3 px-4">Fecha / Hora</th>
                             <th class="py-3 px-4">Cajero / Usuario</th>
                             <th class="py-3 px-3 text-center">Caja</th>
@@ -529,15 +541,27 @@
                             <th class="py-3 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">Utilidad</th>
                             <th class="py-3 px-3 text-center">Margen</th>
                             <th class="py-3 px-3 text-right">Efectivo</th>
-                            <th class="py-3 px-4 text-right">QR / Transf.</th>
+                            <th class="py-3 px-3 text-right">QR / Transf.</th>
+                            <th class="py-3 px-3 text-center">Lotes</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
                         @forelse ($items as $row)
                             @php $f = $row['factura']; @endphp
                             <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition">
-                                <td class="py-3 px-4 text-center font-mono font-bold text-slate-900 dark:text-white">
-                                    #{{ $f->numero_factura }}
+                                <td class="py-3 px-4 text-center">
+                                    @if ($f->esRecibo())
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                            RECIBO
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">
+                                            FACTURA
+                                        </span>
+                                    @endif
+                                    <div class="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
+                                        #{{ $f->numeroComprobante() }}
+                                    </div>
                                 </td>
                                 <td class="py-3 px-4 font-mono text-slate-500">
                                     {{ \Carbon\Carbon::parse($f->fecha)->format('d/m/Y H:i') }}
@@ -556,7 +580,7 @@
                                 </td>
                                 <td class="py-3 px-4">
                                     <div class="font-semibold text-slate-900 dark:text-white truncate max-w-[180px]">{{ $f->razon_social }}</div>
-                                    <div class="text-[11px] text-slate-400 font-mono">NIT: {{ $f->nit }}</div>
+                                    <div class="text-[11px] text-slate-400 font-mono">NIT/CI: {{ $f->nit }}</div>
                                 </td>
                                 <td class="py-3 px-3 text-right font-mono font-extrabold text-slate-900 dark:text-white">
                                     Bs. {{ number_format($f->total, 2) }}
@@ -567,21 +591,30 @@
                                 <td class="py-3 px-3 text-right font-mono font-extrabold {{ $row['utilidad'] >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600' }}">
                                     Bs. {{ number_format($row['utilidad'], 2) }}
                                 </td>
-                                <td class="py-3 px-3 text-center font-mono font-bold {{ $row['margen'] >= 20 ? 'text-emerald-600' : 'text-amber-500' }}">
+                                <td class="py-3 px-3 text-center font-mono font-bold {{ $row['margen'] >= 20 ? 'text-emerald-600' : ($row['margen'] >= 0 ? 'text-amber-500' : 'text-rose-600') }}">
                                     {{ number_format($row['margen'], 1) }}%
                                 </td>
                                 <td class="py-3 px-3 text-right font-mono">
                                     Bs. {{ number_format($row['efectivo'], 2) }}
                                 </td>
-                                <td class="py-3 px-4 text-right font-mono">
+                                <td class="py-3 px-3 text-right font-mono">
                                     Bs. {{ number_format($row['qr'] + $row['transferencia'], 2) }}
+                                </td>
+                                <td class="py-3 px-3 text-center">
+                                    <button type="button"
+                                            wire:click="verDetalleUtilidad({{ $f->id }})"
+                                            title="Auditar desglose de utilidad por lote despachado"
+                                            class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-[11px] font-semibold transition cursor-pointer">
+                                        <i class="fas fa-boxes text-[10px]"></i>
+                                        <span>{{ $row['cantidad_lotes'] }}</span>
+                                    </button>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="11" class="py-12 text-center text-slate-400">
+                                <td colspan="12" class="py-12 text-center text-slate-400">
                                     <i class="fas fa-file-invoice-dollar text-3xl mb-2 text-slate-300"></i>
-                                    <div>No se registraron facturas validadas en el rango de fechas seleccionado.</div>
+                                    <div>No se registraron facturas validadas ni recibos activos en el rango de fechas seleccionado.</div>
                                 </td>
                             </tr>
                         @endforelse
@@ -751,4 +784,112 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal de Auditoría de Utilidad por Lote Despachado -->
+    @if ($showDetalleUtilidadModal && $detalleUtilidadData)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-slate-950/80"
+             x-data @keydown.escape.window="$wire.cerrarDetalleUtilidad()">
+            <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
+                <!-- Cabecera Sobria -->
+                <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl {{ $detalleUtilidadData['es_recibo'] ? 'bg-amber-600' : 'bg-teal-600' }} text-white flex items-center justify-center shrink-0">
+                            <i class="fas fa-boxes text-sm"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-slate-800 dark:text-white leading-tight">
+                                Auditoría de Lotes y Utilidad — {{ $detalleUtilidadData['es_recibo'] ? 'Recibo' : 'Factura' }} #{{ $detalleUtilidadData['numero'] }}
+                            </h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">
+                                {{ $detalleUtilidadData['fecha'] }} &bull; Cajero: {{ $detalleUtilidadData['cajero'] }} &bull; Caja: {{ $detalleUtilidadData['caja_id'] ? 'C#'.$detalleUtilidadData['caja_id'] : 'S/C' }} &bull; {{ $detalleUtilidadData['sucursal'] }}
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" wire:click="cerrarDetalleUtilidad" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+                        <i class="fas fa-times text-base"></i>
+                    </button>
+                </div>
+
+                <!-- Tabla de Detalles por Lote -->
+                <div class="p-6 overflow-y-auto space-y-4">
+                    <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead class="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500 font-bold">
+                                <tr>
+                                    <th class="py-2.5 px-3">Medicamento</th>
+                                    <th class="py-2.5 px-3 text-center">Lote Despachado</th>
+                                    <th class="py-2.5 px-3 text-right">Cant.</th>
+                                    <th class="py-2.5 px-3 text-right">Costo Unit. Lote</th>
+                                    <th class="py-2.5 px-3 text-right">Costo Total</th>
+                                    <th class="py-2.5 px-3 text-right">P. Venta</th>
+                                    <th class="py-2.5 px-3 text-right">Desc.</th>
+                                    <th class="py-2.5 px-3 text-right">Venta Línea</th>
+                                    <th class="py-2.5 px-3 text-right text-emerald-600 dark:text-emerald-400">Utilidad</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                @foreach ($detalleUtilidadData['lineas'] as $linea)
+                                    <tr>
+                                        <td class="py-2.5 px-3 font-semibold text-slate-800 dark:text-white">
+                                            {{ $linea['producto'] }}
+                                        </td>
+                                        <td class="py-2.5 px-3 text-center font-mono">
+                                            <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-teal-700 dark:text-teal-400 font-bold text-[11px]">
+                                                {{ $linea['numero_lote'] }}
+                                            </span>
+                                            <div class="text-[10px] text-slate-400">Vence: {{ $linea['fecha_vencimiento'] }}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right font-mono font-bold">{{ number_format($linea['cantidad'], 0) }}</td>
+                                        <td class="py-2.5 px-3 text-right font-mono">Bs. {{ number_format($linea['costo_unitario'], 2) }}</td>
+                                        <td class="py-2.5 px-3 text-right font-mono font-semibold text-slate-600 dark:text-slate-400">Bs. {{ number_format($linea['costo_linea'], 2) }}</td>
+                                        <td class="py-2.5 px-3 text-right font-mono">Bs. {{ number_format($linea['precio_venta'], 2) }}</td>
+                                        <td class="py-2.5 px-3 text-right font-mono text-rose-500">
+                                            {{ $linea['descuento'] > 0 ? '-Bs. '.number_format($linea['descuento'], 2) : '0.00' }}
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">Bs. {{ number_format($linea['venta_linea'], 2) }}</td>
+                                        <td class="py-2.5 px-3 text-right font-mono font-extrabold {{ $linea['utilidad_linea'] >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600' }}">
+                                            Bs. {{ number_format($linea['utilidad_linea'], 2) }}
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Resumen de Cuadre de la Venta -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                            <span class="block text-[10px] uppercase font-semibold text-slate-500">Venta Total Neta</span>
+                            <span class="text-base font-extrabold font-mono text-slate-900 dark:text-white">Bs. {{ number_format($detalleUtilidadData['venta_total'], 2) }}</span>
+                            @if ($detalleUtilidadData['descuento_adicional'] > 0)
+                                <span class="block text-[10px] text-rose-500 mt-0.5">Desc. adicional: -Bs. {{ number_format($detalleUtilidadData['descuento_adicional'], 2) }}</span>
+                            @endif
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                            <span class="block text-[10px] uppercase font-semibold text-slate-500">Costo Total Lotes</span>
+                            <span class="text-base font-extrabold font-mono text-slate-700 dark:text-slate-300">Bs. {{ number_format($detalleUtilidadData['costo_total'], 2) }}</span>
+                        </div>
+                        <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+                            <span class="block text-[10px] uppercase font-semibold text-emerald-700 dark:text-emerald-400">Utilidad Exacta</span>
+                            <span class="text-base font-extrabold font-mono {{ $detalleUtilidadData['utilidad_neta'] >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600' }}">
+                                Bs. {{ number_format($detalleUtilidadData['utilidad_neta'], 2) }}
+                            </span>
+                        </div>
+                        <div class="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800">
+                            <span class="block text-[10px] uppercase font-semibold text-teal-700 dark:text-teal-400">Margen s/ Venta</span>
+                            <span class="text-base font-extrabold font-mono text-teal-700 dark:text-teal-300">{{ number_format($detalleUtilidadData['margen'], 1) }}%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pie del Modal -->
+                <div class="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex justify-end">
+                    <button type="button" wire:click="cerrarDetalleUtilidad"
+                            class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer">
+                        Cerrar
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>

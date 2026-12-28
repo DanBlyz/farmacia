@@ -76,4 +76,41 @@ class Detalle extends Model
     {
         return $this->belongsTo(User::class, 'usuario_creador_id');
     }
+
+    /**
+     * Obtiene el costo unitario de adquisición exacto del lote físico del cual salió el producto.
+     * Incluye lotes/productos con soft-delete para no distorsionar utilidades históricas.
+     */
+    public function costoUnitarioLote(): float
+    {
+        $lote = $this->relationLoaded('lote')
+            ? $this->getRelation('lote')
+            : ($this->lote_id ? Lote::withTrashed()->find($this->lote_id) : null);
+
+        if (! $lote && ! empty($this->numero_lote) && $this->producto_id) {
+            $lote = Lote::withTrashed()
+                ->where('producto_id', $this->producto_id)
+                ->when($this->sucursal_id, fn ($q) => $q->where('sucursal_id', $this->sucursal_id))
+                ->where('numero_lote', $this->numero_lote)
+                ->first();
+        }
+
+        if ($lote && $lote->precio_compra !== null) {
+            return (float) $lote->precio_compra;
+        }
+
+        $producto = $this->relationLoaded('producto')
+            ? $this->getRelation('producto')
+            : ($this->producto_id ? Producto::withTrashed()->find($this->producto_id) : null);
+
+        return (float) ($producto?->precio_compra ?? 0);
+    }
+
+    /**
+     * Calcula el costo total de la línea según la cantidad vendida y el costo del lote despachado.
+     */
+    public function costoTotalLote(): float
+    {
+        return round((float) $this->cantidad * $this->costoUnitarioLote(), 2);
+    }
 }

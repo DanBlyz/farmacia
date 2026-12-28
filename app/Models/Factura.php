@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\Auditable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -138,5 +139,55 @@ class Factura extends Model
         return $this->esRecibo()
             ? (string) ($this->numero_recibo ?? $this->id)
             : (string) ($this->numero_factura ?? $this->id);
+    }
+
+    /**
+     * Scope de ventas válidas para cálculo de utilidades:
+     * incluye Facturas SIAT en estado VALIDADA y Recibos internos no anulados.
+     */
+    public function scopeUtilidadesValidas(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where(function (Builder $fac) {
+                $fac->where('estado', 'VALIDADA')
+                    ->where(function (Builder $noRec) {
+                        $noRec->whereNull('facturado')
+                            ->orWhere('facturado', '!=', 'NO');
+                    });
+            })->orWhere(function (Builder $rec) {
+                $rec->where(function (Builder $esRec) {
+                    $esRec->where('facturado', 'NO')
+                        ->orWhere(function (Builder $nr) {
+                            $nr->whereNotNull('numero_recibo')
+                                ->whereNull('numero_factura');
+                        });
+                })->where('estado', '!=', 'ANULADA');
+            });
+        });
+    }
+
+    /**
+     * Filtra comprobantes por tipo ('FACTURA', 'RECIBO' o vacío para ambos).
+     */
+    public function scopeFiltroTipoComprobante(Builder $query, ?string $tipo): Builder
+    {
+        if ($tipo === 'RECIBO') {
+            return $query->where(function (Builder $q) {
+                $q->where('facturado', 'NO')
+                    ->orWhere(function (Builder $nr) {
+                        $nr->whereNotNull('numero_recibo')
+                            ->whereNull('numero_factura');
+                    });
+            });
+        }
+
+        if ($tipo === 'FACTURA') {
+            return $query->where(function (Builder $q) {
+                $q->whereNull('facturado')
+                    ->orWhere('facturado', '!=', 'NO');
+            })->whereNotNull('numero_factura');
+        }
+
+        return $query;
     }
 }

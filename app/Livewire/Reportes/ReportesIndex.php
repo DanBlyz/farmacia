@@ -50,6 +50,14 @@ class ReportesIndex extends Component
 
     public ?int $filtroCajaUtilidadId = null;
 
+    public string $filtroTipoDocumentoUtilidad = ''; // '', 'FACTURA', 'RECIBO'
+
+    // Modal de auditoría de lotes y utilidad por comprobante
+    public bool $showDetalleUtilidadModal = false;
+
+    /** @var array<string, mixed>|null */
+    public ?array $detalleUtilidadData = null;
+
     // Filtros específicos de Cajas
     public ?int $filtroUsuarioCajaId = null;
 
@@ -137,6 +145,11 @@ class ReportesIndex extends Component
         $this->resetPage();
     }
 
+    public function updatedFiltroTipoDocumentoUtilidad(): void
+    {
+        $this->resetPage();
+    }
+
     public function updatedFiltroUsuarioCajaId(): void
     {
         $this->resetPage();
@@ -153,6 +166,7 @@ class ReportesIndex extends Component
         $this->filtroProductoId = null;
         $this->filtroUsuarioUtilidadId = null;
         $this->filtroCajaUtilidadId = null;
+        $this->filtroTipoDocumentoUtilidad = '';
         $this->filtroUsuarioCajaId = null;
         $this->filtroEstadoCaja = '';
         $this->fechaInicio = Carbon::now()->startOfMonth()->toDateString();
@@ -214,6 +228,7 @@ class ReportesIndex extends Component
             'utilidades' => route('reportes.utilidades.pdf', array_merge($params, [
                 'usuario_id' => $this->filtroUsuarioUtilidadId,
                 'caja_id' => $this->filtroCajaUtilidadId,
+                'tipo_documento' => $this->filtroTipoDocumentoUtilidad,
             ])),
             'cajas' => route('reportes.cajas.pdf', array_merge($params, [
                 'usuario_id' => $this->filtroUsuarioCajaId,
@@ -353,13 +368,20 @@ class ReportesIndex extends Component
     }
 
     /**
-     * Reporte 2: Utilidades (Facturas validadas, Cajero, Caja, Costos de Lote, Ganancia y Desglose por Pago).
+     * Reporte 2: Utilidades (Facturas SIAT validadas + Recibos activos, Cajero, Caja, Costos exactos de Lote y Desglose por Pago).
      */
     private function obtenerDatosUtilidades(?int $sucursalEfectivaId): array
     {
         $baseQuery = Factura::query()
-            ->with(['usuarioCreador', 'caja', 'pagos', 'detalles.lote', 'detalles.producto'])
-            ->where('estado', 'VALIDADA')
+            ->with([
+                'usuarioCreador',
+                'caja',
+                'pagos',
+                'detalles.lote' => fn ($q) => $q->withTrashed(),
+                'detalles.producto' => fn ($q) => $q->withTrashed(),
+            ])
+            ->utilidadesValidas()
+            ->filtroTipoComprobante($this->filtroTipoDocumentoUtilidad)
             ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
             ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
             ->when($this->filtroUsuarioUtilidadId, fn ($q) => $q->where('usuario_creador_id', $this->filtroUsuarioUtilidadId))
@@ -368,69 +390,74 @@ class ReportesIndex extends Component
                 $termino = trim($this->search);
                 $q->where(function ($sub) use ($termino) {
                     $sub->where('numero_factura', 'like', "%{$termino}%")
+                        ->orWhere('numero_recibo', 'like', "%{$termino}%")
                         ->orWhere('razon_social', 'like', "%{$termino}%")
                         ->orWhere('nit', 'like', "%{$termino}%");
                 });
-            })
-            ->orderByDesc('fecha');
+            });
 
-        $paginator = $baseQuery->paginate($this->perPage);
+        $paginator = (clone $baseQuery)->orderByDesc('fecha')->paginate($this->perPage);
 
         $facturasData = [];
         foreach ($paginator->items() as $factura) {
             $montoVenta = (float) $factura->total;
-            $costoFactura = 0;
+            $costoFactura = 0.0;
 
             foreach ($factura->detalles as $det) {
-                $costoUnitario = (float) ($det->lote->precio_compra ?? $det->producto->precio_compra ?? 0);
-                $costoFactura += (float) $det->cantidad * $costoUnitario;
+                $costoFactura += $det->costoTotalLote();
             }
+            $costoFactura = round($costoFactura, 2);
 
-            $utilidad = $montoVenta - $costoFactura;
-            $efectivo = (float) $factura->pagos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => $p->monto - $p->cambio);
-            $qr = (float) $factura->pagos->where('tipo_pago', 'QR')->sum('monto');
-            $transf = (float) $factura->pagos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
+            $utilidad = round($montoVenta - $costoFactura, 2);
+            $pagosActivos = $factura->pagos->filter(fn ($p) => $p->estado !== 'ANULADO');
+            $efectivo = (float) $pagosActivos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => max(0, (float) $p->monto - (float) ($p->cambio ?? 0)));
+            $qr = (float) $pagosActivos->where('tipo_pago', 'QR')->sum('monto');
+            $transf = (float) $pagosActivos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
 
             $facturasData[] = [
                 'factura' => $factura,
                 'costo' => $costoFactura,
                 'utilidad' => $utilidad,
-                'margen' => $montoVenta > 0 ? ($utilidad / $montoVenta) * 100 : 0,
+                'margen' => $montoVenta > 0 ? round(($utilidad / $montoVenta) * 100, 2) : 0,
                 'efectivo' => $efectivo,
                 'qr' => $qr,
                 'transferencia' => $transf,
+                'cantidad_lotes' => $factura->detalles->count(),
             ];
         }
 
-        // Totales globales acumulados del periodo filtrado para las tarjetas KPI
-        $allPeriodFacturas = Factura::query()
-            ->with(['pagos', 'detalles.lote', 'detalles.producto'])
-            ->where('estado', 'VALIDADA')
-            ->whereBetween('fecha', [$this->fechaInicio.' 00:00:00', $this->fechaFin.' 23:59:59'])
-            ->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId))
-            ->when($this->filtroUsuarioUtilidadId, fn ($q) => $q->where('usuario_creador_id', $this->filtroUsuarioUtilidadId))
-            ->when($this->filtroCajaUtilidadId, fn ($q) => $q->where('caja_id', $this->filtroCajaUtilidadId))
-            ->get();
+        // Totales globales acumulados del periodo filtrado (incluyendo búsqueda y tipo de comprobante) para las tarjetas KPI
+        $allPeriodFacturas = (clone $baseQuery)->get();
 
-        $totVentas = 0;
-        $totCosto = 0;
-        $totEfectivo = 0;
-        $totQr = 0;
-        $totTransf = 0;
+        $totVentas = 0.0;
+        $totCosto = 0.0;
+        $totEfectivo = 0.0;
+        $totQr = 0.0;
+        $totTransf = 0.0;
+        $cantidadFacturasSiat = 0;
+        $cantidadRecibos = 0;
 
         foreach ($allPeriodFacturas as $f) {
+            if ($f->esRecibo()) {
+                $cantidadRecibos++;
+            } else {
+                $cantidadFacturasSiat++;
+            }
+
             $totVentas += (float) $f->total;
             foreach ($f->detalles as $det) {
-                $costoUnit = (float) ($det->lote->precio_compra ?? $det->producto->precio_compra ?? 0);
-                $totCosto += (float) $det->cantidad * $costoUnit;
+                $totCosto += $det->costoTotalLote();
             }
-            $totEfectivo += (float) $f->pagos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => $p->monto - $p->cambio);
-            $totQr += (float) $f->pagos->where('tipo_pago', 'QR')->sum('monto');
-            $totTransf += (float) $f->pagos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
+            $pagosActivos = $f->pagos->filter(fn ($p) => $p->estado !== 'ANULADO');
+            $totEfectivo += (float) $pagosActivos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => max(0, (float) $p->monto - (float) ($p->cambio ?? 0)));
+            $totQr += (float) $pagosActivos->where('tipo_pago', 'QR')->sum('monto');
+            $totTransf += (float) $pagosActivos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
         }
 
-        $totUtilidad = $totVentas - $totCosto;
-        $margenGlobal = $totVentas > 0 ? ($totUtilidad / $totVentas) * 100 : 0;
+        $totVentas = round($totVentas, 2);
+        $totCosto = round($totCosto, 2);
+        $totUtilidad = round($totVentas - $totCosto, 2);
+        $margenGlobal = $totVentas > 0 ? round(($totUtilidad / $totVentas) * 100, 2) : 0;
 
         $paginatorItems = new LengthAwarePaginator(
             $facturasData,
@@ -445,13 +472,99 @@ class ReportesIndex extends Component
             'totalCosto' => $totCosto,
             'totalUtilidad' => $totUtilidad,
             'margenGlobal' => $margenGlobal,
-            'totalEfectivo' => $totEfectivo,
-            'totalQr' => $totQr,
-            'totalTransferencia' => $totTransf,
+            'totalEfectivo' => round($totEfectivo, 2),
+            'totalQr' => round($totQr, 2),
+            'totalTransferencia' => round($totTransf, 2),
             'cantidadFacturas' => $paginator->total(),
+            'cantidadFacturasSiat' => $cantidadFacturasSiat,
+            'cantidadRecibos' => $cantidadRecibos,
         ];
 
         return [$paginatorItems, $kpis];
+    }
+
+    /**
+     * Abre el modal de desglose lote por lote para auditar el cálculo de utilidad de una venta.
+     */
+    public function verDetalleUtilidad(int $facturaId): void
+    {
+        abort_if(! Auth::user()?->tienePermiso('reportes.utilidades.ver'), 403, 'No tiene permiso para consultar utilidades.');
+
+        $factura = Factura::with([
+            'usuarioCreador',
+            'caja',
+            'sucursal',
+            'detalles.lote' => fn ($q) => $q->withTrashed(),
+            'detalles.producto' => fn ($q) => $q->withTrashed(),
+        ])->findOrFail($facturaId);
+
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            abort_if(
+                (int) $factura->sucursal_id !== $user->sucursalAsignadaId(),
+                403,
+                'No tiene autorización para auditar ventas de otra sucursal.'
+            );
+        }
+
+        $lineas = [];
+        $costoTotal = 0.0;
+        $subtotalLineas = 0.0;
+
+        foreach ($factura->detalles as $det) {
+            $costoUnit = $det->costoUnitarioLote();
+            $costoLinea = $det->costoTotalLote();
+            $ventaLinea = (float) ($det->total ?? (($det->precio * $det->cantidad) - ($det->descuento ?? 0)));
+            $utilidadLinea = round($ventaLinea - $costoLinea, 2);
+
+            $costoTotal += $costoLinea;
+            $subtotalLineas += $ventaLinea;
+
+            $lineas[] = [
+                'producto' => $det->nombre_producto ?: ($det->producto?->nombre ?? 'Producto'),
+                'numero_lote' => $det->lote?->numero_lote ?? $det->numero_lote ?? 'Sin lote',
+                'fecha_vencimiento' => $det->lote?->fecha_vencimiento
+                    ? Carbon::parse($det->lote->fecha_vencimiento)->format('d/m/Y')
+                    : ($det->fecha_vencimiento ? Carbon::parse($det->fecha_vencimiento)->format('d/m/Y') : '--'),
+                'cantidad' => (float) $det->cantidad,
+                'precio_venta' => (float) $det->precio,
+                'descuento' => (float) ($det->descuento ?? 0),
+                'venta_linea' => round($ventaLinea, 2),
+                'costo_unitario' => $costoUnit,
+                'costo_linea' => $costoLinea,
+                'utilidad_linea' => $utilidadLinea,
+            ];
+        }
+
+        $costoTotal = round($costoTotal, 2);
+        $ventaTotal = round((float) $factura->total, 2);
+        $utilidadNeta = round($ventaTotal - $costoTotal, 2);
+
+        $this->detalleUtilidadData = [
+            'es_recibo' => $factura->esRecibo(),
+            'numero' => $factura->numeroComprobante(),
+            'fecha' => $factura->fecha ? Carbon::parse($factura->fecha)->format('d/m/Y H:i') : '--',
+            'cliente' => $factura->razon_social,
+            'nit' => $factura->nit,
+            'cajero' => $factura->usuarioCreador?->name ?? 'Usuario Sistema',
+            'caja_id' => $factura->caja_id,
+            'sucursal' => $factura->sucursal?->nombre ?? '--',
+            'subtotal_lineas' => round($subtotalLineas, 2),
+            'descuento_adicional' => round((float) ($factura->descuento_adicional ?? 0), 2),
+            'venta_total' => $ventaTotal,
+            'costo_total' => $costoTotal,
+            'utilidad_neta' => $utilidadNeta,
+            'margen' => $ventaTotal > 0 ? round(($utilidadNeta / $ventaTotal) * 100, 2) : 0,
+            'lineas' => $lineas,
+        ];
+
+        $this->showDetalleUtilidadModal = true;
+    }
+
+    public function cerrarDetalleUtilidad(): void
+    {
+        $this->showDetalleUtilidadModal = false;
+        $this->detalleUtilidadData = null;
     }
 
     /**

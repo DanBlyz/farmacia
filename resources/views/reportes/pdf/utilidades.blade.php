@@ -109,7 +109,7 @@
             <tr>
                 <td style="width: 60%; vertical-align: middle;">
                     <div class="title">Reporte de Utilidades y Rentabilidad</div>
-                    <div class="subtitle">Margen Bruto sobre Costo de Lote, Facturación Validada y Medios de Pago</div>
+                    <div class="subtitle">Margen Bruto sobre Costo Exacto de Lote, Facturas Validadas, Recibos y Medios de Pago</div>
                 </td>
                 <td style="width: 40%; text-align: right; vertical-align: middle;">
                     <div style="font-weight: bold; font-size: 10pt; color: #0f766e;">FARMA ERP - FARMACIA KERIGMA</div>
@@ -133,10 +133,10 @@
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 6%;">N° Fact.</th>
+                <th style="width: 8%;">Comprobante</th>
                 <th style="width: 11%;">Fecha / Hora</th>
-                <th style="width: 14%;" class="text-left">Usuario (Cajero)</th>
-                <th style="width: 6%;">Caja</th>
+                <th style="width: 13%;" class="text-left">Usuario (Cajero)</th>
+                <th style="width: 5%;">Caja</th>
                 <th style="width: 17%;" class="text-left">Cliente</th>
                 <th style="width: 8%;" class="text-right">Venta Total</th>
                 <th style="width: 8%;" class="text-right">Costo Lote</th>
@@ -150,7 +150,12 @@
             @forelse($facturasData as $row)
                 @php $f = $row['factura']; @endphp
                 <tr>
-                    <td class="text-center font-mono font-bold">#{{ $f->numero_factura }}</td>
+                    <td class="text-center font-mono font-bold">
+                        <span style="font-size: 6.5pt; color: {{ $f->esRecibo() ? '#b45309' : '#0f766e' }};">
+                            {{ $f->esRecibo() ? 'REC' : 'FAC' }}
+                        </span>
+                        #{{ $f->numeroComprobante() }}
+                    </td>
                     <td class="text-center font-mono">{{ \Carbon\Carbon::parse($f->fecha)->format('d/m/Y H:i') }}</td>
                     <td class="text-left">{{ $f->usuarioCreador->name ?? 'Usuario Sistema' }}</td>
                     <td class="text-center font-mono">
@@ -174,7 +179,7 @@
             @empty
                 <tr>
                     <td colspan="11" class="text-center" style="padding: 15px; color: #64748b;">
-                        No se registraron facturas validadas en el rango de fechas seleccionado.
+                        No se registraron facturas validadas ni recibos activos en el rango de fechas seleccionado.
                     </td>
                 </tr>
             @endforelse

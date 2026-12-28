@@ -109,7 +109,7 @@ class ReportePdfController extends Controller
     }
 
     /**
-     * Reporte de Utilidades (Ganancias por Factura, Costos de Lote y Arqueo por Método de Pago).
+     * Reporte de Utilidades (Ganancias por Factura Validada y Recibo, Costos de Lote y Arqueo por Método de Pago).
      */
     public function utilidadesPdf(Request $request): Response
     {
@@ -121,14 +121,22 @@ class ReportePdfController extends Controller
         $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
         $usuarioId = $request->filled('usuario_id') ? (int) $request->query('usuario_id') : null;
         $cajaId = $request->filled('caja_id') ? (int) $request->query('caja_id') : null;
+        $tipoDocumento = $request->filled('tipo_documento') ? strtoupper(trim((string) $request->query('tipo_documento'))) : '';
 
         $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
         $usuarioFiltro = $usuarioId ? User::find($usuarioId) : null;
         $cajaFiltro = $cajaId ? Caja::find($cajaId) : null;
 
         $facturas = Factura::query()
-            ->with(['usuarioCreador', 'caja', 'pagos', 'detalles.lote', 'detalles.producto'])
-            ->where('estado', 'VALIDADA')
+            ->with([
+                'usuarioCreador',
+                'caja',
+                'pagos',
+                'detalles.lote' => fn ($q) => $q->withTrashed(),
+                'detalles.producto' => fn ($q) => $q->withTrashed(),
+            ])
+            ->utilidadesValidas()
+            ->filtroTipoComprobante($tipoDocumento)
             ->whereBetween('fecha', [$fechaInicio.' 00:00:00', $fechaFin.' 23:59:59'])
             ->when($sucursalId !== null, fn ($q) => $q->where('sucursal_id', $sucursalId))
             ->when($usuarioId, fn ($q) => $q->where('usuario_creador_id', $usuarioId))
@@ -137,27 +145,28 @@ class ReportePdfController extends Controller
             ->get();
 
         $facturasData = [];
-        $totalVentas = 0;
-        $totalCosto = 0;
-        $totalUtilidad = 0;
-        $totalEfectivo = 0;
-        $totalQr = 0;
-        $totalTransferencia = 0;
+        $totalVentas = 0.0;
+        $totalCosto = 0.0;
+        $totalUtilidad = 0.0;
+        $totalEfectivo = 0.0;
+        $totalQr = 0.0;
+        $totalTransferencia = 0.0;
 
         foreach ($facturas as $factura) {
             $montoVenta = (float) $factura->total;
-            $costoFactura = 0;
+            $costoFactura = 0.0;
 
             foreach ($factura->detalles as $det) {
-                $costoUnitario = (float) ($det->lote->precio_compra ?? $det->producto->precio_compra ?? 0);
-                $costoFactura += (float) $det->cantidad * $costoUnitario;
+                $costoFactura += $det->costoTotalLote();
             }
+            $costoFactura = round($costoFactura, 2);
 
-            $utilidadFactura = $montoVenta - $costoFactura;
+            $utilidadFactura = round($montoVenta - $costoFactura, 2);
 
-            $efectivo = (float) $factura->pagos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => $p->monto - $p->cambio);
-            $qr = (float) $factura->pagos->where('tipo_pago', 'QR')->sum('monto');
-            $transf = (float) $factura->pagos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
+            $pagosActivos = $factura->pagos->filter(fn ($p) => $p->estado !== 'ANULADO');
+            $efectivo = (float) $pagosActivos->where('tipo_pago', 'EFECTIVO')->sum(fn ($p) => max(0, (float) $p->monto - (float) ($p->cambio ?? 0)));
+            $qr = (float) $pagosActivos->where('tipo_pago', 'QR')->sum('monto');
+            $transf = (float) $pagosActivos->where('tipo_pago', 'TRANSFERENCIA')->sum('monto');
 
             $totalVentas += $montoVenta;
             $totalCosto += $costoFactura;
@@ -170,12 +179,16 @@ class ReportePdfController extends Controller
                 'factura' => $factura,
                 'costo' => $costoFactura,
                 'utilidad' => $utilidadFactura,
-                'margen' => $montoVenta > 0 ? ($utilidadFactura / $montoVenta) * 100 : 0,
+                'margen' => $montoVenta > 0 ? round(($utilidadFactura / $montoVenta) * 100, 2) : 0,
                 'efectivo' => $efectivo,
                 'qr' => $qr,
                 'transferencia' => $transf,
             ];
         }
+
+        $totalVentas = round($totalVentas, 2);
+        $totalCosto = round($totalCosto, 2);
+        $totalUtilidad = round($totalUtilidad, 2);
 
         $pdf = Pdf::loadView('reportes.pdf.utilidades', [
             'facturasData' => $facturasData,
@@ -184,13 +197,14 @@ class ReportePdfController extends Controller
             'sucursal' => $sucursal,
             'usuarioFiltro' => $usuarioFiltro,
             'cajaFiltro' => $cajaFiltro,
+            'tipoDocumento' => $tipoDocumento,
             'totalVentas' => $totalVentas,
             'totalCosto' => $totalCosto,
             'totalUtilidad' => $totalUtilidad,
-            'totalEfectivo' => $totalEfectivo,
-            'totalQr' => $totalQr,
-            'totalTransferencia' => $totalTransferencia,
-            'margenGlobal' => $totalVentas > 0 ? ($totalUtilidad / $totalVentas) * 100 : 0,
+            'totalEfectivo' => round($totalEfectivo, 2),
+            'totalQr' => round($totalQr, 2),
+            'totalTransferencia' => round($totalTransferencia, 2),
+            'margenGlobal' => $totalVentas > 0 ? round(($totalUtilidad / $totalVentas) * 100, 2) : 0,
             'fechaImpresion' => Carbon::now()->format('d/m/Y H:i:s'),
             'usuarioImpresion' => $request->user()->name,
         ])->setPaper('letter', 'landscape');
