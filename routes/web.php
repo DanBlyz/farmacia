@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\FacturaImpresionController;
+use App\Http\Controllers\ProductoImportController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportePdfController;
 use App\Livewire\Administracion\Clientes;
@@ -50,6 +51,9 @@ Route::middleware('auth')->group(function () {
 
     Route::prefix('inventario')->as('inventario.')->group(function () {
         Route::get('/productos', Productos::class)->middleware('permiso:inventario.productos.ver')->name('productos');
+        Route::get('/productos/plantilla-carga-masiva', [ProductoImportController::class, 'descargarPlantilla'])
+            ->middleware('permiso:inventario.productos.carga-masiva')
+            ->name('productos.plantilla');
         Route::get('/lotes', Lotes::class)->middleware('permiso:inventario.lotes.ver')->name('lotes');
         Route::get('/kardex', Kardex::class)->middleware('permiso:inventario.kardex.ver')->name('kardex');
     });

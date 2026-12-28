@@ -174,6 +174,10 @@ class PermisoSeeder extends Seeder
                 'nombre' => 'inventario.productos.eliminar',
                 'descripcion' => 'Eliminar medicamentos del catálogo',
             ],
+            [
+                'nombre' => 'inventario.productos.carga-masiva',
+                'descripcion' => 'Descargar plantilla Excel y realizar carga masiva de medicamentos y lotes',
+            ],
 
             // Apartado Lotes y Vencimientos (FEFO)
             [

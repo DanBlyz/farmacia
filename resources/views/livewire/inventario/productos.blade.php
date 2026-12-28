@@ -46,7 +46,16 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-3 self-start sm:self-auto">
+            <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                @permiso('inventario.productos.carga-masiva')
+                <button type="button"
+                        wire:click="abrirModalCargaMasiva"
+                        class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition duration-150 flex items-center gap-2 cursor-pointer">
+                    <i class="fas fa-file-excel text-xs"></i>
+                    <span>Carga Masiva</span>
+                </button>
+                @endpermiso
+
                 @permiso('inventario.productos.crear')
                 <button type="button" 
                         wire:click="create" 
@@ -932,6 +941,188 @@
     @endif
 
     <!-- ========================================================================= -->
+    <!-- MODAL DE CARGA MASIVA EXCEL (MEDICAMENTOS Y LOTES) -->
+    <!-- ========================================================================= -->
+    @if($showCargaMasivaModal)
+    <div class="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-carga-masiva" role="dialog" aria-modal="true"
+         x-data @keydown.escape.window="$wire.cerrarModalCargaMasiva()">
+        <div class="fixed inset-0 bg-slate-900/60 dark:bg-slate-950/80 transition-opacity"
+             wire:click="cerrarModalCargaMasiva"></div>
+
+        <div class="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
+            <div class="relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-2xl border border-slate-200 dark:border-slate-800">
+
+                <!-- Cabecera Sobria sin Gradientes -->
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 bg-slate-50 dark:bg-slate-800/60">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shrink-0">
+                            <i class="fas fa-file-excel text-sm"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-slate-800 dark:text-white leading-tight" id="modal-carga-masiva">
+                                Carga Masiva de Medicamentos y Lotes
+                            </h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">
+                                Descargue la plantilla Excel, complete sus productos con stock inicial y súbala para importar
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button"
+                            wire:click="cerrarModalCargaMasiva"
+                            class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+                        <i class="fas fa-times text-base"></i>
+                    </button>
+                </div>
+
+                <form wire:submit.prevent="procesarCargaMasiva">
+                    <div class="px-6 py-5 max-h-[72vh] overflow-y-auto space-y-4">
+
+                        <!-- Paso 1: Descargar Plantilla Excel -->
+                        <div class="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-1">
+                                <div class="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                                    <span class="w-5 h-5 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center text-[10px] font-bold">1</span>
+                                    Descargar Formato Excel Oficial (.xlsx)
+                                </div>
+                                <p class="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 leading-relaxed">
+                                    Incluye las columnas de <strong>Nuevo Medicamento</strong> (sin homologación SIAT ni código de barras) y de <strong>Nuevo Lote</strong> (número de lote, vencimiento y cantidad), además de una hoja con sus proveedores registrados.
+                                </p>
+                            </div>
+                            <a href="{{ route('inventario.productos.plantilla') }}"
+                               class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition inline-flex items-center justify-center gap-2 shrink-0">
+                                <i class="fas fa-download text-xs"></i>
+                                <span>Descargar Plantilla</span>
+                            </a>
+                        </div>
+
+                        <!-- Paso 2: Sucursal por Defecto y Carga del Archivo -->
+                        <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
+                            <div class="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+                                <span class="w-5 h-5 rounded-full bg-teal-600 text-white inline-flex items-center justify-center text-[10px] font-bold">2</span>
+                                Seleccionar Archivo Excel a Importar
+                            </div>
+
+                            <!-- Sucursal destino para los lotes -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Sucursal Destino para los Lotes <span class="text-rose-500">*</span>
+                                </label>
+                                @if ($puedeFiltrarSucursales)
+                                    <select wire:model="sucursalCargaMasivaId"
+                                            class="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 py-2 px-3 outline-none cursor-pointer">
+                                        @foreach($sucursales as $suc)
+                                            <option value="{{ $suc->id }}">{{ $suc->nombre }}</option>
+                                        @endforeach
+                                    </select>
+                                    <span class="text-[10px] text-slate-400 block mt-1">
+                                        Todos los lotes con stock inicial de este archivo Excel se registrarán en la sucursal seleccionada.
+                                    </span>
+                                    @error('sucursalCargaMasivaId')
+                                        <span class="text-rose-500 text-[11px] block mt-1 font-medium">{{ $message }}</span>
+                                    @enderror
+                                @else
+                                    <div class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 py-2 px-3 font-semibold flex items-center gap-2">
+                                        <i class="fas fa-store text-teal-600 dark:text-teal-400"></i>
+                                        <span>{{ $sucursalAsignada?->nombre ?? 'Sin Sucursal Asignada' }}</span>
+                                    </div>
+                                    <span class="text-[10px] text-slate-400 block mt-1">
+                                        Todos los lotes importados se asignarán automáticamente a su sucursal asignada.
+                                    </span>
+                                @endif
+                            </div>
+
+                            <!-- Input de Archivo Excel -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Archivo Excel (.xlsx, .xls, .csv) <span class="text-rose-500">*</span>
+                                </label>
+                                <input type="file"
+                                       wire:model="archivoCargaMasiva"
+                                       accept=".xlsx,.xls,.csv"
+                                       class="w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 dark:file:bg-teal-950/60 dark:file:text-teal-300 border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 p-1.5 cursor-pointer">
+                                <div wire:loading wire:target="archivoCargaMasiva" class="text-xs text-teal-600 dark:text-teal-400 mt-1.5 font-medium">
+                                    <i class="fas fa-spinner fa-spin mr-1"></i> Subiendo archivo temporal...
+                                </div>
+                                @error('archivoCargaMasiva')
+                                    <span class="text-rose-500 text-[11px] block mt-1 font-medium">{{ $message }}</span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <!-- Resumen de Importación Exitosa -->
+                        @if($resumenCargaMasiva)
+                            <div class="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 space-y-2">
+                                <div class="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                                    <i class="fas fa-check-circle text-emerald-600"></i>
+                                    Importación Completada Correctamente ({{ $resumenCargaMasiva['total_filas'] }} filas procesadas)
+                                </div>
+                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
+                                    <div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60">
+                                        <span class="block text-base font-extrabold text-teal-600 dark:text-teal-400">{{ $resumenCargaMasiva['productos_creados'] }}</span>
+                                        <span class="text-[10px] text-slate-500 font-semibold">Productos Nuevos</span>
+                                    </div>
+                                    <div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60">
+                                        <span class="block text-base font-extrabold text-slate-700 dark:text-slate-200">{{ $resumenCargaMasiva['productos_actualizados'] }}</span>
+                                        <span class="text-[10px] text-slate-500 font-semibold">Actualizados</span>
+                                    </div>
+                                    <div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60">
+                                        <span class="block text-base font-extrabold text-emerald-600 dark:text-emerald-400">{{ $resumenCargaMasiva['lotes_creados'] }}</span>
+                                        <span class="text-[10px] text-slate-500 font-semibold">Lotes Creados</span>
+                                    </div>
+                                    <div class="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60">
+                                        <span class="block text-base font-extrabold text-emerald-700 dark:text-emerald-300">{{ number_format((float) $resumenCargaMasiva['total_unidades'], 0) }}</span>
+                                        <span class="text-[10px] text-slate-500 font-semibold">Unidades Stock</span>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
+
+                        <!-- Detalle de Errores de Validación por Fila -->
+                        @if(! empty($erroresCargaMasiva))
+                            <div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800 space-y-2">
+                                <div class="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                                    <i class="fas fa-exclamation-triangle text-rose-600"></i>
+                                    Se encontraron observaciones (no se importó ningún registro para evitar datos incompletos):
+                                </div>
+                                <ul class="list-disc pl-5 space-y-1 text-[11px] text-rose-700 dark:text-rose-300 max-h-44 overflow-y-auto">
+                                    @foreach($erroresCargaMasiva as $err)
+                                        <li>{{ $err }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+
+                    </div>
+
+                    <!-- Pie del Modal -->
+                    <div class="bg-slate-50 dark:bg-slate-800/60 px-6 py-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-3 border-t border-slate-200 dark:border-slate-800">
+                        <button type="button"
+                                wire:click="cerrarModalCargaMasiva"
+                                class="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60 transition cursor-pointer">
+                            Cerrar
+                        </button>
+                        <button type="submit"
+                                wire:loading.attr="disabled"
+                                wire:target="procesarCargaMasiva, archivoCargaMasiva"
+                                class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">
+                            <span wire:loading.remove wire:target="procesarCargaMasiva" class="flex items-center gap-2">
+                                <i class="fas fa-upload text-xs"></i>
+                                <span>Importar Productos y Lotes</span>
+                            </span>
+                            <span wire:loading wire:target="procesarCargaMasiva" class="flex items-center gap-2">
+                                <i class="fas fa-spinner fa-spin text-xs"></i>
+                                <span>Procesando Excel...</span>
+                            </span>
+                        </button>
+                    </div>
+                </form>
+
+            </div>
+        </div>
+    </div>
+    @endif
+
+    <!-- ========================================================================= -->
     <!-- MODAL DE LOTES DEL PRODUCTO (Trazabilidad FEFO) -->
     <!-- ========================================================================= -->
     @if($showLotesModal && $selectedProducto)
@@ -990,15 +1181,15 @@
                                     <td class="py-2.5 px-3 text-center">
                                         @if($lote->esVencido())
                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
-                                                🔴 Caducado
+                                                Caducado
                                             </span>
                                         @elseif($lote->esProximoAVencer(60))
                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                                                🟠 Próx. Vencer
+                                                Próx. Vencer
                                             </span>
                                         @else
                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                                🟢 Óptimo
+                                                Óptimo
                                             </span>
                                         @endif
                                     </td>

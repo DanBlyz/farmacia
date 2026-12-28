@@ -9,16 +9,18 @@ use App\Models\ProductoServicio;
 use App\Models\Proveedor;
 use App\Models\Sucursal;
 use App\Models\UnidadMedida;
+use App\Services\ProductosCargaMasivaService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
 #[Layout('layouts.app')]
 class Productos extends Component
 {
-    use WithPagination;
+    use WithFileUploads, WithPagination;
 
     // Control de Filtros y Búsqueda
     public string $search = '';
@@ -95,6 +97,19 @@ class Productos extends Component
     public bool $showLotesModal = false;
 
     public ?Producto $selectedProducto = null;
+
+    // Estado Modal de Carga Masiva Excel (Productos + Lotes)
+    public bool $showCargaMasivaModal = false;
+
+    public mixed $archivoCargaMasiva = null;
+
+    public ?int $sucursalCargaMasivaId = null;
+
+    /** @var array<int, string> */
+    public array $erroresCargaMasiva = [];
+
+    /** @var array<string, mixed>|null */
+    public ?array $resumenCargaMasiva = null;
 
     public function updatedSearch(): void
     {
@@ -373,6 +388,92 @@ class Productos extends Component
     {
         $this->showLotesModal = false;
         $this->selectedProducto = null;
+    }
+
+    public function abrirModalCargaMasiva(): void
+    {
+        abort_if(! Auth::user()?->tienePermiso('inventario.productos.carga-masiva'), 403, 'No tiene permiso para realizar carga masiva de productos.');
+
+        $this->reset(['archivoCargaMasiva', 'erroresCargaMasiva', 'resumenCargaMasiva']);
+        $this->resetValidation();
+
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->sucursalCargaMasivaId = $user->sucursalAsignadaId();
+        } else {
+            $this->sucursalCargaMasivaId = $user?->sucursalAsignadaId()
+                ?? Sucursal::orderBy('codigo_sucursal', 'asc')->value('id');
+        }
+
+        $this->showCargaMasivaModal = true;
+    }
+
+    public function cerrarModalCargaMasiva(): void
+    {
+        $this->showCargaMasivaModal = false;
+        $this->reset(['archivoCargaMasiva', 'erroresCargaMasiva', 'resumenCargaMasiva']);
+        $this->resetValidation();
+    }
+
+    public function updatedSucursalCargaMasivaId(): void
+    {
+        $user = Auth::user();
+        if ($user && ! $user->puedeFiltrarSucursales()) {
+            $this->sucursalCargaMasivaId = $user->sucursalAsignadaId();
+        }
+    }
+
+    public function procesarCargaMasiva(ProductosCargaMasivaService $service): void
+    {
+        abort_if(! Auth::user()?->tienePermiso('inventario.productos.carga-masiva'), 403, 'No tiene permiso para realizar carga masiva de productos.');
+
+        $this->erroresCargaMasiva = [];
+        $this->resumenCargaMasiva = null;
+
+        $user = Auth::user();
+        $puedeFiltrar = (bool) $user?->puedeFiltrarSucursales();
+
+        $rules = [
+            'archivoCargaMasiva' => 'required|file|mimes:xlsx,xls,csv|max:10240',
+        ];
+        if ($puedeFiltrar) {
+            $rules['sucursalCargaMasivaId'] = 'required|exists:sucursales,id';
+        }
+
+        $this->validate($rules, [
+            'archivoCargaMasiva.required' => 'Debe seleccionar un archivo Excel (.xlsx, .xls o .csv) para importar.',
+            'archivoCargaMasiva.mimes' => 'Formato no soportado. Suba un archivo Excel (.xlsx, .xls) o CSV.',
+            'archivoCargaMasiva.max' => 'El archivo no debe superar los 10 MB.',
+            'sucursalCargaMasivaId.required' => 'Debe seleccionar la sucursal destino para los lotes.',
+            'sucursalCargaMasivaId.exists' => 'La sucursal seleccionada no es válida.',
+        ]);
+
+        $sucursalDestino = $puedeFiltrar
+            ? $this->sucursalCargaMasivaId
+            : $user?->sucursalAsignadaId();
+
+        try {
+            $resultado = $service->procesarArchivoExcel(
+                $this->archivoCargaMasiva->getRealPath(),
+                $user,
+                $sucursalDestino
+            );
+
+            if (! $resultado['success']) {
+                $this->erroresCargaMasiva = $resultado['errores'];
+
+                return;
+            }
+
+            $this->resumenCargaMasiva = $resultado;
+            $this->archivoCargaMasiva = null;
+
+            $msg = "Carga masiva completada: {$resultado['productos_creados']} producto(s) creado(s), {$resultado['productos_actualizados']} actualizado(s) y {$resultado['lotes_creados']} lote(s) registrado(s) (".number_format((float) $resultado['total_unidades'], 0).' und.).';
+            session()->flash('message', $msg);
+            $this->dispatch('swal-alert', icon: 'success', title: '¡Carga Masiva Exitosa!', message: $msg);
+        } catch (\Throwable $e) {
+            $this->erroresCargaMasiva = ['Error al leer o procesar el archivo Excel: '.$e->getMessage()];
+        }
     }
 
     public function closeModal(): void

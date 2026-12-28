@@ -367,7 +367,7 @@
     @if($showModal)
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
          x-data @keydown.escape.window="$wire.closeModal()">
-        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <!-- Header Modal -->
             <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
                 <h3 class="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
@@ -597,28 +597,91 @@
                                class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
                     </div>
 
-                    <!-- Precio Compra -->
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Costo de Compra (Bs.) <span class="text-rose-500">*</span>
-                        </label>
-                        <input type="number" 
-                               step="0.01" 
-                               wire:model="precio_compra" 
-                               class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-mono">
-                        @error('precio_compra') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
-                    </div>
+                    <!-- Precios y Cálculo Automático de Porcentaje de Ganancia (Instantáneo con Alpine.js, sin roundtrips al escribir) -->
+                    <div class="sm:col-span-2 p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
+                         x-data="{
+                             calcularVenta(compraRaw, porcentajeRaw) {
+                                 const compra = parseFloat(compraRaw);
+                                 const porcentaje = parseFloat(porcentajeRaw);
+                                 if (Number.isNaN(compra) || Number.isNaN(porcentaje)) {
+                                     return;
+                                 }
+                                 if (compra <= 0) {
+                                     $wire.precio_venta = '0.00';
+                                     return;
+                                 }
+                                 $wire.precio_venta = (Math.round(compra * (1 + (porcentaje / 100)) * 100) / 100).toFixed(2);
+                             },
+                             calcularPorcentaje(compraRaw, ventaRaw) {
+                                 const compra = parseFloat(compraRaw);
+                                 const venta = parseFloat(ventaRaw);
+                                 if (Number.isNaN(compra) || Number.isNaN(venta)) {
+                                     return;
+                                 }
+                                 if (compra <= 0) {
+                                     $wire.porcentaje_ganancia = '0';
+                                     return;
+                                 }
+                                 $wire.porcentaje_ganancia = String(Math.round(((venta - compra) / compra) * 10000) / 100);
+                             }
+                         }">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                                <i class="fas fa-calculator text-teal-600"></i>
+                                Precios y Margen de Ganancia
+                            </span>
+                            <span class="text-[10px] text-slate-400 dark:text-slate-500">
+                                El % de ganancia es referencial (no se almacena)
+                            </span>
+                        </div>
 
-                    <!-- Precio Venta -->
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Precio de Venta (Bs.) <span class="text-rose-500">*</span>
-                        </label>
-                        <input type="number" 
-                               step="0.01" 
-                               wire:model="precio_venta" 
-                               class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-mono">
-                        @error('precio_venta') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <!-- Precio Compra -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Costo de Compra (Bs.) <span class="text-rose-500">*</span>
+                                </label>
+                                <input type="number"
+                                       step="0.01"
+                                       min="0"
+                                       wire:model="precio_compra"
+                                       x-on:input="calcularVenta($event.target.value, $wire.porcentaje_ganancia)"
+                                       class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-mono">
+                                @error('precio_compra') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
+                            </div>
+
+                            <!-- Porcentaje de Ganancia (Bidireccional, 23% por defecto) -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    % de Ganancia
+                                </label>
+                                <div class="relative">
+                                    <input type="number"
+                                           wire:model="porcentaje_ganancia"
+                                           x-on:input="calcularVenta($wire.precio_compra, $event.target.value)"
+                                           x-bind:class="parseFloat($wire.porcentaje_ganancia) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'"
+                                           class="w-full py-2 pl-3 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-mono font-bold text-emerald-700 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
+                                    <span class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-xs font-bold text-slate-400">%</span>
+                                </div>
+                                <span class="text-[10px] text-slate-400 dark:text-slate-500 block mt-1">
+                                    Estándar: 23% sobre costo
+                                </span>
+                            </div>
+
+                            <!-- Precio Venta -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Precio de Venta (Bs.) <span class="text-rose-500">*</span>
+                                </label>
+                                <input type="number"
+                                       step="0.01"
+                                       min="0"
+                                       wire:model="precio_venta"
+                                       x-on:input="calcularPorcentaje($wire.precio_compra, $event.target.value)"
+                                       class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-teal-700 dark:text-teal-400 font-bold focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-mono">
+                                @error('precio_venta') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Estado del Lote -->

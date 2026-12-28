@@ -315,3 +315,61 @@ test('can update batch number and updates associated movements', function () {
         'numero_lote' => 'LOT-CORREGIDO-002',
     ]);
 });
+
+test('calculates sale price from purchase price and default 23 percent margin and recalculates margin inversely from sale price', function () {
+    $user = User::factory()->admin()->create();
+    $producto = Producto::factory()->create([
+        'precio_compra' => 20.00,
+        'precio_venta' => 30.00,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test(Lotes::class)
+        ->call('create')
+        // Por defecto el porcentaje de ganancia inicia en 23%
+        ->assertSet('porcentaje_ganancia', 23)
+        // Al ingresar costo de compra 100 y calcular, genera precio de venta = 123.00 (23%)
+        ->set('precio_compra', 100)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->assertSet('precio_venta', 123.0)
+        // Al cambiar el porcentaje de ganancia a 35%, recalcula precio de venta = 135.00
+        ->set('porcentaje_ganancia', 35)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->assertSet('precio_venta', 135.0)
+        // Al cambiar precio de venta manualmente a 150, calcula inversamente porcentaje = 50%
+        ->set('precio_venta', 150)
+        ->call('calcularPorcentajeDesdePrecioVenta')
+        ->assertSet('porcentaje_ganancia', 50.0)
+        // Al vaciar cualquiera de los campos numéricos (simulando borrado en el input), no lanza PropertyNotFoundException
+        ->set('precio_compra', '')
+        ->set('precio_compra', null)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->set('porcentaje_ganancia', '')
+        ->set('porcentaje_ganancia', null)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->set('precio_venta', '')
+        ->set('precio_venta', null)
+        ->call('calcularPorcentajeDesdePrecioVenta')
+        // Volver a escribir valores tras vaciar sigue calculando correctamente
+        ->set('porcentaje_ganancia', 23)
+        ->set('precio_compra', 100)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->assertSet('precio_venta', 123.0)
+        // Al seleccionar producto con precios precargados (20 y 30) en formulario limpio, recalcula porcentaje = 50%
+        ->call('create')
+        ->call('seleccionarProducto', $producto->id)
+        ->assertSet('precio_compra', 20.0)
+        ->assertSet('precio_venta', 30.0)
+        ->assertSet('porcentaje_ganancia', 50.0);
+
+    // Al editar un lote existente, muestra el porcentaje calculado según sus precios
+    $lote = Lote::factory()->create([
+        'precio_compra' => 50.00,
+        'precio_venta' => 61.50,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test(Lotes::class)
+        ->call('edit', $lote->id)
+        ->assertSet('porcentaje_ganancia', 23.0);
+});
