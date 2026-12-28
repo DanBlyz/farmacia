@@ -59,7 +59,7 @@ class Pos extends Component
 
     public string $clienteNombre = 'Sin Nombre';
 
-    public string $clienteDocumento = '99001';
+    public string $clienteDocumento = '99002';
 
     public string $clienteRazonSocial = 'S/N';
 
@@ -118,12 +118,12 @@ class Pos extends Component
         if ($clienteDefault) {
             $this->clienteId = $clienteDefault->id;
             $this->clienteNombre = $clienteDefault->nombres ?: 'Sin Nombre';
-            $this->clienteDocumento = $clienteDefault->nit ?: ($clienteDefault->cedula ?: '99001');
+            $this->clienteDocumento = $clienteDefault->nit ?: ($clienteDefault->cedula ?: '99002');
             $this->clienteRazonSocial = $clienteDefault->razon_social ?: 'S/N';
         } else {
             $this->clienteId = 1;
             $this->clienteNombre = 'Sin Nombre';
-            $this->clienteDocumento = '99001';
+            $this->clienteDocumento = '99002';
             $this->clienteRazonSocial = 'S/N';
         }
     }
@@ -436,7 +436,7 @@ class Pos extends Component
         if ($cliente) {
             $this->clienteId = $cliente->id;
             $this->clienteNombre = $cliente->nombres ?: 'Sin Nombre';
-            $this->clienteDocumento = $cliente->nit ?: ($cliente->cedula ?: '99001');
+            $this->clienteDocumento = $cliente->nit ?: ($cliente->cedula ?: '99002');
             $this->clienteRazonSocial = $cliente->razon_social ?: ($cliente->nombres ?: 'S/N');
             $this->clienteSearch = '';
         }
@@ -540,10 +540,10 @@ class Pos extends Component
 
         // Control Normativo SIAT (RND 102100000011 / RND 102300000021):
         // Para ventas iguales o superiores a Bs. 1.000, es obligatorio consignar C.I. o NIT y Nombre/Razón Social.
-        // Queda prohibida la emisión a "Sin Nombre" (99001).
-        $esSinNombre = ($this->clienteId === 1 || trim((string) $this->clienteDocumento) === '99001' || strtoupper(trim((string) $this->clienteRazonSocial)) === 'S/N' || empty(trim((string) $this->clienteDocumento)));
+        // Queda prohibida la emisión a "Sin Nombre" (99002).
+        $esSinNombre = ($this->clienteId === 1 || trim((string) $this->clienteDocumento) === '99002' || strtoupper(trim((string) $this->clienteRazonSocial)) === 'S/N' || empty(trim((string) $this->clienteDocumento)));
         if ($totalAPagar >= 1000.00 && $esSinNombre) {
-            $this->dispatch('swal-alert', icon: 'warning', title: 'Identificación Obligatoria (SIN)', message: 'Según la normativa tributaria (RND 102100000011 / RND 102300000021), para ventas iguales o superiores a Bs. 1.000 es obligatorio registrar los datos nominativos del cliente (C.I. o NIT con Nombres/Razón Social). No se permite emitir con S/N ni NIT 99001.');
+            $this->dispatch('swal-alert', icon: 'warning', title: 'Identificación Obligatoria (SIN)', message: 'Según la normativa tributaria (RND 102100000011 / RND 102300000021), para ventas iguales o superiores a Bs. 1.000 es obligatorio registrar los datos nominativos del cliente (C.I. o NIT con Nombres/Razón Social). No se permite emitir con S/N ni NIT 99002.');
 
             return;
         }
@@ -555,7 +555,7 @@ class Pos extends Component
 
         if ($totalPagado < round($totalAPagar - 0.009, 2)) {
             $falta = max(0, round($totalAPagar - $totalPagado, 2));
-            $this->dispatch('swal-alert', icon: 'warning', title: 'Pago Insuficiente', message: 'El total pagado no cubre el monto de la compra. Faltan Bs. '.number_format($falta, 2));
+            $this->dispatch('swal-alert', icon: 'warning', title: 'Pago Insuficiente', message: 'El total pagado no cubre el monto de la compra. Faltan Bs. ' . number_format($falta, 2));
 
             return;
         }
@@ -578,7 +578,7 @@ class Pos extends Component
         // Obtener Correlativo y Parámetros para CUF
         $numeroFactura = $siatService->obtenerSiguienteNumeroFactura($sucursal->id, $puntoVenta->id);
         $fechaActual = now();
-        $fechaHoraCadena = $fechaActual->format('YmdHis').'000';
+        $fechaHoraCadena = $fechaActual->format('YmdHis') . '000';
         $nitEmisor = config('siat.nit');
         $codigoModalidad = (int) config('siat.codigo_modalidad');
 
@@ -614,7 +614,7 @@ class Pos extends Component
                 'cliente_id' => $this->clienteId ?: 1,
                 'punto_venta_id' => $puntoVenta->id,
                 'fecha' => $fechaActual,
-                'nit' => $this->clienteDocumento ?: '99001',
+                'nit' => $this->clienteDocumento ?: '99002',
                 'razon_social' => $this->clienteRazonSocial ?: 'S/N',
                 'numero_factura' => (string) $numeroFactura,
                 'facturado' => 'SI',
@@ -791,8 +791,8 @@ class Pos extends Component
             $this->dispatch('swal-alert', icon: $icon, title: $title, message: $msg);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Error al procesar venta POS: '.$e->getMessage());
-            $this->dispatch('swal-alert', icon: 'error', title: 'Error al Facturar', message: 'No se pudo completar la venta: '.$e->getMessage());
+            Log::error('Error al procesar venta POS: ' . $e->getMessage());
+            $this->dispatch('swal-alert', icon: 'error', title: 'Error al Facturar', message: 'No se pudo completar la venta: ' . $e->getMessage());
         }
     }
 
