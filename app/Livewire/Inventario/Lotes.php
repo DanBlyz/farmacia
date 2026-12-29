@@ -49,11 +49,11 @@ class Lotes extends Component
 
     public float|string|null $stock_minimo_alerta = 10;
 
-    public float|string|null $precio_compra;
+    public float|string|null $precio_compra = null;
 
     public float|string|null $porcentaje_ganancia = 23;
 
-    public float|string|null $precio_venta;
+    public float|string|null $precio_venta = null;
 
     public string $ubicacion_estante = '';
 
@@ -177,7 +177,7 @@ class Lotes extends Component
     public function generarCodigoLote(): void
     {
         $ultimoId = (int) Lote::withTrashed()->max('id') + 1;
-        $this->numero_lote = 'LOT-' . date('Ym') . '-' . str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
+        $this->numero_lote = 'LOT-'.date('Ym').'-'.str_pad((string) $ultimoId, 5, '0', STR_PAD_LEFT);
     }
 
     public function create(): void
@@ -244,7 +244,7 @@ class Lotes extends Component
             'producto_id' => 'required|exists:productos,id',
             'sucursal_id' => 'required|exists:sucursales,id',
             'numero_lote' => 'required|string|max:100',
-            'fecha_vencimiento' => 'required|date' . ($this->loteId ? '' : '|after:today'),
+            'fecha_vencimiento' => 'required|date'.($this->loteId ? '' : '|after:today'),
             'stock_minimo_alerta' => 'required|numeric|min:0',
             'precio_compra' => 'required|numeric|min:0',
             'precio_venta' => 'required|numeric|min:0',
@@ -318,7 +318,7 @@ class Lotes extends Component
                     'numero_lote' => $lote->numero_lote,
                     'fecha_caducidad' => $lote->fecha_vencimiento,
                     'fecha' => now(),
-                    'descripcion' => 'Apertura de lote manual: ' . $lote->numero_lote,
+                    'descripcion' => 'Apertura de lote manual: '.$lote->numero_lote,
                     'precio_compra' => (float) $this->precio_compra,
                     'precio_venta' => (float) $this->precio_venta,
                     'estado' => 'ACTIVO',
@@ -486,14 +486,14 @@ class Lotes extends Component
 
             // Sugerir precios y parámetros del medicamento si se está registrando un lote nuevo
             if (! $this->loteId) {
-                if ((float) $this->precio_compra === 0.0) {
+                if (! is_numeric($this->precio_compra) || (float) $this->precio_compra === 0.0) {
                     $this->precio_compra = (float) $producto->precio_compra;
                 }
-                if ((float) $this->precio_venta === 0.0) {
+                if (! is_numeric($this->precio_venta) || (float) $this->precio_venta === 0.0) {
                     $this->precio_venta = (float) $producto->precio_venta;
                 }
-                if ((float) $this->precio_compra > 0) {
-                    if ((float) $this->precio_venta > 0) {
+                if (is_numeric($this->precio_compra) && (float) $this->precio_compra > 0) {
+                    if (is_numeric($this->precio_venta) && (float) $this->precio_venta > 0) {
                         $this->calcularPorcentajeDesdePrecioVenta();
                     } else {
                         $this->calcularPrecioVentaDesdePorcentaje();
@@ -549,7 +549,7 @@ class Lotes extends Component
             ->with(['producto.proveedor', 'sucursal'])
             ->when($this->search !== '', function ($q) {
                 $q->where(function ($sub) {
-                    $term = '%' . trim($this->search) . '%';
+                    $term = '%'.trim($this->search).'%';
                     $sub->where('numero_lote', 'like', $term)
                         ->orWhereHas('producto', function ($prodQuery) use ($term) {
                             $prodQuery->where('nombre', 'like', $term)
@@ -584,7 +584,7 @@ class Lotes extends Component
         $lotes = $query->paginate($this->perPage);
 
         // Estadísticas para KPIs
-        $baseKpi = Lote::query()->when($sucursalEfectivaId !== null, fn($q) => $q->where('sucursal_id', $sucursalEfectivaId));
+        $baseKpi = Lote::query()->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId));
         $totalLotes = (clone $baseKpi)->count();
         $totalVencidos = (clone $baseKpi)->where('fecha_vencimiento', '<', $hoy)->count();
         $totalProximos = (clone $baseKpi)->where('fecha_vencimiento', '>=', $hoy)->where('fecha_vencimiento', '<=', $limiteProximo)->count();
@@ -593,7 +593,7 @@ class Lotes extends Component
         // Búsqueda interactiva de medicamentos para el modal
         $productosBusqueda = collect();
         if (strlen(trim($this->productoSearch)) >= 1) {
-            $term = '%' . trim($this->productoSearch) . '%';
+            $term = '%'.trim($this->productoSearch).'%';
             $productosBusqueda = Producto::with('proveedor')
                 ->where(function ($q) use ($term) {
                     $q->where('nombre', 'like', $term)
