@@ -21,6 +21,14 @@
             </button>
         @endpermiso
 
+        @permiso('reportes.balance.ver')
+            <button type="button" wire:click="cambiarTab('balance')"
+                class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 {{ $tab === 'balance' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/60' }}">
+                <i class="fas fa-scale-balanced text-base"></i>
+                <span>Balance General</span>
+            </button>
+        @endpermiso
+
         @permiso('reportes.cajas.ver')
             <button type="button" wire:click="cambiarTab('cajas')"
                 class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 {{ $tab === 'cajas' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/60' }}">
@@ -172,6 +180,81 @@
                         <span class="text-slate-500">Transf.:</span>
                         <span class="font-bold text-blue-600 dark:text-blue-400">Bs. {{ number_format($kpis['totalTransferencia'] ?? 0, 2) }}</span>
                     </div>
+                </div>
+            </div>
+        </div>
+    @elseif ($tab === 'balance')
+        @php $flujoPositivo = ($kpis['utilidad_neta_flujo'] ?? 0) >= 0; @endphp
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- KPI 1: Total Ingresos -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Ingresos</span>
+                    <span class="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
+                        <i class="fas fa-arrow-trend-up text-base"></i>
+                    </span>
+                </div>
+                <div class="mt-3">
+                    <div class="text-2xl font-extrabold text-teal-700 dark:text-teal-400 font-mono">
+                        Bs. {{ number_format($kpis['total_ingresos'] ?? 0, 2) }}
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                        Ventas: Bs. {{ number_format($kpis['total_ingresos_ventas'] ?? 0, 2) }} | Otros Caja: Bs. {{ number_format($kpis['total_otros_ingresos_caja'] ?? 0, 2) }}
+                    </p>
+                </div>
+            </div>
+
+            <!-- KPI 2: Gastos por Lotes -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Gastos por Lotes</span>
+                    <span class="p-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                        <i class="fas fa-boxes-packing text-base"></i>
+                    </span>
+                </div>
+                <div class="mt-3">
+                    <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 font-mono">
+                        Bs. {{ number_format($kpis['total_gastos_lotes'] ?? 0, 2) }}
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                        {{ number_format($kpis['cantidad_lotes_ingresados'] ?? 0, 0) }} ingresos ({{ number_format($kpis['total_unidades_lotes'] ?? 0, 0) }} und.)
+                    </p>
+                </div>
+            </div>
+
+            <!-- KPI 3: Egresos de Caja -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Egresos de Caja</span>
+                    <span class="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                        <i class="fas fa-money-bill-transfer text-base"></i>
+                    </span>
+                </div>
+                <div class="mt-3">
+                    <div class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 font-mono">
+                        Bs. {{ number_format($kpis['total_egresos_caja'] ?? 0, 2) }}
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                        Total egresos: Bs. {{ number_format($kpis['total_egresos'] ?? 0, 2) }}
+                    </p>
+                </div>
+            </div>
+
+            <!-- KPI 4: Resultado Neto (Ingresos - Egresos) -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border {{ $flujoPositivo ? 'border-emerald-300 dark:border-emerald-800' : 'border-rose-300 dark:border-rose-800' }} shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Ingresos - Egresos</span>
+                    <span class="p-2 rounded-xl {{ $flujoPositivo ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400' }}">
+                        <i class="fas fa-scale-balanced text-base"></i>
+                    </span>
+                </div>
+                <div class="mt-3">
+                    <div class="text-2xl font-extrabold font-mono {{ $flujoPositivo ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
+                        Bs. {{ number_format($kpis['utilidad_neta_flujo'] ?? 0, 2) }}
+                    </div>
+                    <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1">
+                        Ganancia real ventas: <span class="text-emerald-600 dark:text-emerald-400">Bs. {{ number_format($kpis['utilidad_operativa_real'] ?? 0, 2) }}</span>
+                    </p>
                 </div>
             </div>
         </div>
@@ -388,6 +471,18 @@
                     <input type="number" wire:model.live.debounce.300ms="filtroCajaUtilidadId" placeholder="Ej: 1"
                         class="w-full text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white focus:border-teal-500 focus:ring-teal-500">
                 </div>
+            @elseif ($tab === 'balance')
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase mb-1">
+                        Tipo Comprobante
+                    </label>
+                    <select wire:model.live="filtroTipoDocumentoUtilidad"
+                        class="w-full text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white focus:border-teal-500 focus:ring-teal-500">
+                        <option value="">Facturas y Recibos</option>
+                        <option value="FACTURA">Solo Facturas SIAT</option>
+                        <option value="RECIBO">Solo Recibos</option>
+                    </select>
+                </div>
             @elseif ($tab === 'cajas')
                 <div>
                     <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase mb-1">
@@ -432,22 +527,29 @@
 
         <!-- Controles Inferiores: Selector de registros por página y buscador por texto -->
         <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-            <div class="flex items-center gap-2 text-xs text-slate-500">
-                <span>Mostrar</span>
-                <select wire:model.live="perPage"
-                    class="text-xs rounded-lg border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white py-1 px-2 focus:ring-teal-500 focus:border-teal-500">
-                    <option value="10">10</option>
-                    <option value="25">25</option>
-                    <option value="50">50</option>
-                    <option value="100">100</option>
-                </select>
-                <span>registros por página</span>
-            </div>
+            @if ($tab !== 'balance')
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                    <span>Mostrar</span>
+                    <select wire:model.live="perPage"
+                        class="text-xs rounded-lg border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white py-1 px-2 focus:ring-teal-500 focus:border-teal-500">
+                        <option value="10">10</option>
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                    </select>
+                    <span>registros por página</span>
+                </div>
+            @else
+                <div class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                    <i class="fas fa-calendar-alt text-teal-600 mr-1"></i>
+                    Balance consolidado del {{ \Carbon\Carbon::parse($fechaInicio)->format('d/m/Y') }} al {{ \Carbon\Carbon::parse($fechaFin)->format('d/m/Y') }}
+                </div>
+            @endif
 
             @if ($tab !== 'cajas')
                 <div class="w-full sm:w-72 relative">
                     <input type="text" wire:model.live.debounce.300ms="search"
-                        placeholder="{{ $tab === 'inventario' ? 'Buscar medicamento / código...' : ($tab === 'utilidades' ? 'Buscar factura, recibo, cliente o NIT...' : 'Buscar cliente / NIT...') }}"
+                        placeholder="{{ $tab === 'inventario' ? 'Buscar medicamento / código...' : ($tab === 'utilidades' ? 'Buscar factura, recibo, cliente o NIT...' : ($tab === 'balance' ? 'Buscar lote, medicamento, recibo, cajero...' : 'Buscar cliente / NIT...')) }}"
                         class="w-full text-xs rounded-xl border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white pl-9 pr-8 focus:border-teal-500 focus:ring-teal-500">
                     <span class="absolute left-3 top-2.5 text-slate-400">
                         <i class="fas fa-search text-xs"></i>
@@ -620,6 +722,289 @@
                         @endforelse
                     </tbody>
                 </table>
+            @elseif ($tab === 'balance' && $balanceData)
+                <!-- BALANCE GENERAL: ESTADO CONSOLIDADO + GASTOS LOTES + CAJAS + VENTAS -->
+                @php
+                    $res = $balanceData['resumen'];
+                    $flujoPos = $res['utilidad_neta_flujo'] >= 0;
+                    $operPos = $res['utilidad_operativa_real'] >= 0;
+                @endphp
+                <div class="p-5 space-y-6">
+                    <!-- 1. Estado de Resultados Consolidado del Periodo -->
+                    <div class="space-y-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-teal-600 text-white inline-flex items-center justify-center text-[11px]">1</span>
+                            Resumen Consolidado de Ingresos vs Egresos del Periodo
+                        </h3>
+                        <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase text-[11px] font-bold">
+                                        <th class="py-2.5 px-4">Concepto</th>
+                                        <th class="py-2.5 px-4">Detalle / Desglose</th>
+                                        <th class="py-2.5 px-4 text-right w-44">Monto (Bs.)</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                    <tr>
+                                        <td class="py-2.5 px-4 font-bold text-slate-800 dark:text-white">(+) Ingresos por Ventas (Facturas + Recibos)</td>
+                                        <td class="py-2.5 px-4 text-slate-500 font-mono text-[11px]">
+                                            {{ $res['cantidad_facturas_siat'] }} Fact. / {{ $res['cantidad_recibos'] }} Rec. &bull;
+                                            Ef: Bs. {{ number_format($res['total_efectivo'], 2) }} | QR: Bs. {{ number_format($res['total_qr'], 2) }} | Tr: Bs. {{ number_format($res['total_transferencia'], 2) }}
+                                        </td>
+                                        <td class="py-2.5 px-4 text-right font-mono font-bold text-teal-700 dark:text-teal-400">
+                                            Bs. {{ number_format($res['total_ingresos_ventas'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr class="bg-slate-50/60 dark:bg-slate-800/30">
+                                        <td class="py-2 px-4 pl-8 text-slate-600 dark:text-slate-400">
+                                            <i class="fas fa-level-up-alt fa-rotate-90 mr-1.5 text-emerald-600"></i>
+                                            Ganancia Bruta Real de Ventas (Costo lotes vendidos: Bs. {{ number_format($res['total_costo_lotes_vendidos'], 2) }})
+                                        </td>
+                                        <td class="py-2 px-4 text-slate-500 font-mono text-[11px]">Margen bruto s/ venta: {{ number_format($res['margen_bruto_ventas'], 1) }}%</td>
+                                        <td class="py-2 px-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                            Bs. {{ number_format($res['ganancia_bruta_ventas'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2.5 px-4 font-bold text-slate-800 dark:text-white">(+) Otros Ingresos de Caja</td>
+                                        <td class="py-2.5 px-4 text-slate-500 text-[11px]">Ingresos menores registrados en {{ $res['cantidad_cajas'] }} turno(s) de caja</td>
+                                        <td class="py-2.5 px-4 text-right font-mono font-bold text-teal-700 dark:text-teal-400">
+                                            Bs. {{ number_format($res['total_otros_ingresos_caja'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr class="bg-teal-50/60 dark:bg-teal-950/30 font-bold">
+                                        <td class="py-2.5 px-4 text-teal-900 dark:text-teal-200 uppercase">Total Ingresos del Periodo</td>
+                                        <td class="py-2.5 px-4 text-teal-800/80 dark:text-teal-300/80 text-[11px]">Ventas + Otros Ingresos de Caja</td>
+                                        <td class="py-2.5 px-4 text-right font-mono text-sm font-extrabold text-teal-800 dark:text-teal-300">
+                                            Bs. {{ number_format($res['total_ingresos'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2.5 px-4 font-bold text-slate-800 dark:text-white">(-) Gastos por Ingresos / Compras de Lotes</td>
+                                        <td class="py-2.5 px-4 text-slate-500 text-[11px]">
+                                            {{ $res['cantidad_lotes_ingresados'] }} ingreso(s) de lote &bull; {{ number_format($res['total_unidades_lotes'], 0) }} unidades adquiridas
+                                        </td>
+                                        <td class="py-2.5 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                                            -Bs. {{ number_format($res['total_gastos_lotes'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2.5 px-4 font-bold text-slate-800 dark:text-white">(-) Egresos / Salidas de Caja</td>
+                                        <td class="py-2.5 px-4 text-slate-500 text-[11px]">Gastos y salidas registradas en {{ $res['cajas_con_egresos'] }} caja(s)</td>
+                                        <td class="py-2.5 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                                            -Bs. {{ number_format($res['total_egresos_caja'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr class="bg-rose-50/60 dark:bg-rose-950/30 font-bold">
+                                        <td class="py-2.5 px-4 text-rose-900 dark:text-rose-200 uppercase">Total Egresos del Periodo</td>
+                                        <td class="py-2.5 px-4 text-rose-800/80 dark:text-rose-300/80 text-[11px]">Gastos por Lotes + Egresos de Caja</td>
+                                        <td class="py-2.5 px-4 text-right font-mono text-sm font-extrabold text-rose-700 dark:text-rose-300">
+                                            -Bs. {{ number_format($res['total_egresos'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr class="{{ $flujoPos ? 'bg-emerald-100/70 dark:bg-emerald-950/50' : 'bg-rose-100/70 dark:bg-rose-950/50' }}">
+                                        <td class="py-3 px-4 font-extrabold uppercase {{ $flujoPos ? 'text-emerald-900 dark:text-emerald-200' : 'text-rose-900 dark:text-rose-200' }}">
+                                            Utilidad Neta del Periodo (Ingresos − Egresos)
+                                        </td>
+                                        <td class="py-3 px-4 text-[11px] font-semibold {{ $flujoPos ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300' }}">
+                                            {{ $flujoPos ? 'Flujo positivo en el rango de fechas' : 'Inversión en lotes y gastos superior a los ingresos del periodo' }}
+                                        </td>
+                                        <td class="py-3 px-4 text-right font-mono text-base font-extrabold {{ $flujoPos ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300' }}">
+                                            Bs. {{ number_format($res['utilidad_neta_flujo'], 2) }}
+                                        </td>
+                                    </tr>
+                                    <tr class="bg-slate-50 dark:bg-slate-800/50">
+                                        <td class="py-2.5 px-4 font-bold text-slate-700 dark:text-slate-200">
+                                            Referencia: Utilidad Operativa Real (Ganancia Ventas + Otros Ingresos − Egresos Caja)
+                                        </td>
+                                        <td class="py-2.5 px-4 text-[11px] text-slate-500">Descuenta solo el costo de los lotes vendidos (sin contar stock aún en inventario)</td>
+                                        <td class="py-2.5 px-4 text-right font-mono font-extrabold {{ $operPos ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
+                                            Bs. {{ number_format($res['utilidad_operativa_real'], 2) }}
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 2. Detalle de Gastos por Ingresos de Lotes -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-rose-600 text-white inline-flex items-center justify-center text-[11px]">2</span>
+                                Gastos por Ingresos / Compras de Lotes ({{ $res['cantidad_lotes_ingresados'] }})
+                            </h3>
+                            <span class="text-xs font-mono font-bold text-rose-600 dark:text-rose-400">
+                                Subtotal: Bs. {{ number_format($res['total_gastos_lotes'], 2) }}
+                            </span>
+                        </div>
+                        <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl max-h-80 overflow-y-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
+                                    <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px] font-semibold">
+                                        <th class="py-2.5 px-3">Fecha / Hora</th>
+                                        <th class="py-2.5 px-3">Medicamento</th>
+                                        <th class="py-2.5 px-3 text-center">N° Lote</th>
+                                        <th class="py-2.5 px-3">Sucursal</th>
+                                        <th class="py-2.5 px-3 text-center">Tipo</th>
+                                        <th class="py-2.5 px-3 text-right">Cant.</th>
+                                        <th class="py-2.5 px-3 text-right">P. Compra</th>
+                                        <th class="py-2.5 px-3 text-right text-rose-600 dark:text-rose-400">Total Gasto</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                    @forelse ($balanceData['gastos_lotes'] as $gl)
+                                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                                            <td class="py-2 px-3 font-mono text-slate-500">{{ \Carbon\Carbon::parse($gl['fecha'])->format('d/m/Y H:i') }}</td>
+                                            <td class="py-2 px-3">
+                                                <div class="font-semibold text-slate-900 dark:text-white">{{ $gl['producto'] }}</div>
+                                                <div class="text-[10px] text-slate-400 truncate max-w-xs">{{ $gl['descripcion'] }}</div>
+                                            </td>
+                                            <td class="py-2 px-3 text-center font-mono font-bold text-teal-700 dark:text-teal-400">{{ $gl['numero_lote'] }}</td>
+                                            <td class="py-2 px-3 text-slate-600 dark:text-slate-400">{{ $gl['sucursal'] }}</td>
+                                            <td class="py-2 px-3 text-center">
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                                    {{ str_replace('_', ' ', $gl['tipo_movimiento']) }}
+                                                </span>
+                                            </td>
+                                            <td class="py-2 px-3 text-right font-mono font-bold">{{ number_format($gl['cantidad'], 0) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono">Bs. {{ number_format($gl['costo_unitario'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono font-bold text-rose-600 dark:text-rose-400">Bs. {{ number_format($gl['total_gasto'], 2) }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="8" class="py-6 text-center text-slate-400">No se registraron compras ni ingresos de lotes en este rango de fechas.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 3. Detalle de Turnos de Caja (Otros Ingresos y Egresos) -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-amber-600 text-white inline-flex items-center justify-center text-[11px]">3</span>
+                                Turnos de Caja: Cobros, Otros Ingresos y Egresos ({{ $res['cantidad_cajas'] }})
+                            </h3>
+                            <span class="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
+                                Otros Ing.: <span class="text-teal-600 dark:text-teal-400">Bs. {{ number_format($res['total_otros_ingresos_caja'], 2) }}</span> |
+                                Egresos: <span class="text-rose-600 dark:text-rose-400">Bs. {{ number_format($res['total_egresos_caja'], 2) }}</span>
+                            </span>
+                        </div>
+                        <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl max-h-72 overflow-y-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
+                                    <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px] font-semibold">
+                                        <th class="py-2.5 px-3 text-center">Caja #</th>
+                                        <th class="py-2.5 px-3">Cajero / Usuario</th>
+                                        <th class="py-2.5 px-3 text-center">Apertura</th>
+                                        <th class="py-2.5 px-3 text-center">Estado</th>
+                                        <th class="py-2.5 px-3 text-right">Efectivo</th>
+                                        <th class="py-2.5 px-3 text-right">QR / Transf.</th>
+                                        <th class="py-2.5 px-3 text-right text-teal-600 dark:text-teal-400">Otros Ingresos</th>
+                                        <th class="py-2.5 px-3 text-right text-rose-600 dark:text-rose-400">Egresos Caja</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                    @forelse ($balanceData['cajas'] as $cRow)
+                                        @php $c = $cRow['caja']; @endphp
+                                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                                            <td class="py-2 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">#{{ $c->id }}</td>
+                                            <td class="py-2 px-3 font-medium text-slate-800 dark:text-slate-200">{{ $c->usuario->name ?? 'Usuario' }}</td>
+                                            <td class="py-2 px-3 text-center font-mono text-slate-500">{{ \Carbon\Carbon::parse($c->fecha_apertura)->format('d/m/Y H:i') }}</td>
+                                            <td class="py-2 px-3 text-center">
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $c->estado === 'ABIERTA' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
+                                                    {{ $c->estado }}
+                                                </span>
+                                            </td>
+                                            <td class="py-2 px-3 text-right font-mono">Bs. {{ number_format($cRow['efectivo'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono">Bs. {{ number_format($cRow['qr'] + $cRow['transferencia'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono font-bold text-teal-600 dark:text-teal-400">Bs. {{ number_format($cRow['otro_ingreso'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono font-bold text-rose-600 dark:text-rose-400">Bs. {{ number_format($cRow['total_salida'], 2) }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="8" class="py-6 text-center text-slate-400">No se encontraron turnos de caja en este rango de fechas.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 4. Detalle de Ingresos por Ventas con Ganancia Real -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center text-[11px]">4</span>
+                                Ingresos por Ventas y Ganancia Real ({{ $res['cantidad_ventas'] }} Comprobantes)
+                            </h3>
+                            <span class="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
+                                Ventas: <span class="text-teal-600 dark:text-teal-400">Bs. {{ number_format($res['total_ingresos_ventas'], 2) }}</span> |
+                                Ganancia: <span class="text-emerald-600 dark:text-emerald-400">Bs. {{ number_format($res['ganancia_bruta_ventas'], 2) }}</span>
+                            </span>
+                        </div>
+                        <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl max-h-80 overflow-y-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
+                                    <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px] font-semibold">
+                                        <th class="py-2.5 px-3 text-center">Comprobante</th>
+                                        <th class="py-2.5 px-3">Fecha / Hora</th>
+                                        <th class="py-2.5 px-3">Cajero / Caja</th>
+                                        <th class="py-2.5 px-3">Cliente</th>
+                                        <th class="py-2.5 px-3 text-right">Venta Total</th>
+                                        <th class="py-2.5 px-3 text-right">Costo Lote</th>
+                                        <th class="py-2.5 px-3 text-right text-emerald-600 dark:text-emerald-400">Ganancia Real</th>
+                                        <th class="py-2.5 px-3 text-right">Ef / QR+Tr</th>
+                                        <th class="py-2.5 px-3 text-center">Auditar</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                                    @forelse ($balanceData['ventas'] as $vRow)
+                                        @php $f = $vRow['factura']; @endphp
+                                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                                            <td class="py-2 px-3 text-center">
+                                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {{ $f->esRecibo() ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300' }}">
+                                                    {{ $f->esRecibo() ? 'REC' : 'FAC' }}
+                                                </span>
+                                                <span class="font-mono font-bold text-slate-900 dark:text-white ml-1">#{{ $f->numeroComprobante() }}</span>
+                                            </td>
+                                            <td class="py-2 px-3 font-mono text-slate-500">{{ \Carbon\Carbon::parse($f->fecha)->format('d/m/Y H:i') }}</td>
+                                            <td class="py-2 px-3">
+                                                <span class="font-medium text-slate-800 dark:text-slate-200">{{ $f->usuarioCreador->name ?? 'Sistema' }}</span>
+                                                <span class="text-[10px] font-mono text-slate-400 ml-1">{{ $f->caja_id ? '(C#'.$f->caja_id.')' : '' }}</span>
+                                            </td>
+                                            <td class="py-2 px-3 truncate max-w-[160px]">{{ $f->razon_social }}</td>
+                                            <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">Bs. {{ number_format($vRow['monto_venta'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono text-slate-500">Bs. {{ number_format($vRow['costo_lote'], 2) }}</td>
+                                            <td class="py-2 px-3 text-right font-mono font-extrabold {{ $vRow['ganancia'] >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600' }}">
+                                                Bs. {{ number_format($vRow['ganancia'], 2) }}
+                                            </td>
+                                            <td class="py-2 px-3 text-right font-mono text-[11px]">
+                                                {{ number_format($vRow['efectivo'], 2) }} / {{ number_format($vRow['qr'] + $vRow['transferencia'], 2) }}
+                                            </td>
+                                            <td class="py-2 px-3 text-center">
+                                                <button type="button"
+                                                        wire:click="verDetalleUtilidad({{ $f->id }})"
+                                                        title="Ver desglose por lote"
+                                                        class="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 hover:bg-teal-100 inline-flex items-center justify-center cursor-pointer">
+                                                    <i class="fas fa-eye text-[11px]"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="9" class="py-6 text-center text-slate-400">No se registraron ventas válidas en este rango de fechas.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
             @elseif ($tab === 'cajas')
                 <!-- TABLA 3: CONTROL DE CAJAS & ARQUEOS -->
                 <table class="w-full text-left border-collapse text-xs">
@@ -773,16 +1158,18 @@
         </div>
 
         <!-- 5. Paginación Clásica con Resultados -->
-        <div class="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div class="text-xs text-slate-500">
-                Mostrando <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->firstItem() ?? 0 }}</span>
-                a <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->lastItem() ?? 0 }}</span>
-                de <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->total() }}</span> registros
+        @if ($items)
+            <div class="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div class="text-xs text-slate-500">
+                    Mostrando <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->firstItem() ?? 0 }}</span>
+                    a <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->lastItem() ?? 0 }}</span>
+                    de <span class="font-semibold text-slate-700 dark:text-slate-300">{{ $items->total() }}</span> registros
+                </div>
+                <div>
+                    {{ $items->links() }}
+                </div>
             </div>
-            <div>
-                {{ $items->links() }}
-            </div>
-        </div>
+        @endif
     </div>
 
     <!-- Modal de Auditoría de Utilidad por Lote Despachado -->

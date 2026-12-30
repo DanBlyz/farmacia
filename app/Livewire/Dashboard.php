@@ -115,7 +115,10 @@ class Dashboard extends Component
             ->selectRaw('COALESCE(SUM(lotes.stock_actual), 0)')
             ->whereColumn('lotes.producto_id', 'productos.id')
             ->where('lotes.estado', 'ACTIVO')
-            ->where('lotes.fecha_vencimiento', '>=', now()->toDateString())
+            ->where(function ($q) {
+                $q->whereNull('lotes.fecha_vencimiento')
+                    ->orWhere('lotes.fecha_vencimiento', '>=', now()->toDateString());
+            })
             ->whereNull('lotes.deleted_at')
             ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
                 $q->where('lotes.sucursal_id', $sucursalEfectivaId);
@@ -221,7 +224,10 @@ class Dashboard extends Component
             ->selectRaw('COALESCE(SUM(lotes.stock_actual), 0)')
             ->whereColumn('lotes.producto_id', 'productos.id')
             ->where('lotes.estado', 'ACTIVO')
-            ->where('lotes.fecha_vencimiento', '>=', now()->toDateString())
+            ->where(function ($q) {
+                $q->whereNull('lotes.fecha_vencimiento')
+                    ->orWhere('lotes.fecha_vencimiento', '>=', now()->toDateString());
+            })
             ->whereNull('lotes.deleted_at')
             ->when($sucursalEfectivaId !== null, function ($q) use ($sucursalEfectivaId) {
                 $q->where('lotes.sucursal_id', $sucursalEfectivaId);

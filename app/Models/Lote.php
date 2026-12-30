@@ -75,11 +75,14 @@ class Lote extends Model
     // ==========================================
 
     /**
-     * Lotes con fecha de caducidad vigente (no vencidos).
+     * Lotes con fecha de caducidad vigente (no vencidos) o sin fecha de vencimiento.
      */
     public function scopeVigentes(Builder $query): Builder
     {
-        return $query->where('fecha_vencimiento', '>=', now()->toDateString());
+        return $query->where(function (Builder $q) {
+            $q->whereNull('fecha_vencimiento')
+                ->orWhere('fecha_vencimiento', '>=', now()->toDateString());
+        });
     }
 
     /**
@@ -87,7 +90,8 @@ class Lote extends Model
      */
     public function scopeVencidos(Builder $query): Builder
     {
-        return $query->where('fecha_vencimiento', '<', now()->toDateString());
+        return $query->whereNotNull('fecha_vencimiento')
+            ->where('fecha_vencimiento', '<', now()->toDateString());
     }
 
     /**
@@ -95,7 +99,8 @@ class Lote extends Model
      */
     public function scopeProximosAVencer(Builder $query, int $dias = 60): Builder
     {
-        return $query->where('fecha_vencimiento', '>=', now()->toDateString())
+        return $query->whereNotNull('fecha_vencimiento')
+            ->where('fecha_vencimiento', '>=', now()->toDateString())
             ->where('fecha_vencimiento', '<=', now()->addDays($dias)->toDateString());
     }
 
@@ -108,11 +113,12 @@ class Lote extends Model
     }
 
     /**
-     * Orden FEFO estricto: Primer vencimiento en salir.
+     * Orden FEFO estricto: Primer vencimiento en salir (lotes sin fecha de vencimiento al final).
      */
     public function scopeFefo(Builder $query): Builder
     {
-        return $query->orderBy('fecha_vencimiento', 'asc');
+        return $query->orderByRaw('CASE WHEN fecha_vencimiento IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderBy('fecha_vencimiento', 'asc');
     }
 
     /**
@@ -129,9 +135,14 @@ class Lote extends Model
 
     /**
      * Determina si el lote ya expiró (comparando contra el final del día de caducidad).
+     * Los lotes sin fecha de vencimiento nunca se consideran vencidos.
      */
     public function esVencido(): bool
     {
+        if (! $this->fecha_vencimiento) {
+            return false;
+        }
+
         return Carbon::parse($this->fecha_vencimiento)->endOfDay()->isPast();
     }
 
@@ -140,7 +151,7 @@ class Lote extends Model
      */
     public function esProximoAVencer(int $dias = 60): bool
     {
-        if ($this->esVencido()) {
+        if (! $this->fecha_vencimiento || $this->esVencido()) {
             return false;
         }
 

@@ -9,6 +9,7 @@ use App\Models\Movimiento;
 use App\Models\Producto;
 use App\Models\Sucursal;
 use App\Models\User;
+use App\Services\BalanceGeneralService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -354,5 +355,38 @@ class ReportePdfController extends Controller
         ])->setPaper('letter', 'portrait');
 
         return $pdf->stream('reporte_clientes_frecuentes_'.Carbon::now()->format('Ymd_His').'.pdf');
+    }
+
+    /**
+     * Reporte de Balance General (Ingresos por Ventas + Otros Ingresos Caja vs Gastos por Lotes + Egresos Caja).
+     */
+    public function balancePdf(Request $request, BalanceGeneralService $balanceService): Response
+    {
+        abort_if(! $request->user()?->tienePermiso('reportes.balance.ver'), 403, 'No tiene autorización para exportar este reporte.');
+
+        $fechaInicio = $request->query('fechaInicio', Carbon::now()->startOfMonth()->toDateString());
+        $fechaFin = $request->query('fechaFin', Carbon::now()->toDateString());
+        $sucursalSolicitada = $request->filled('sucursal_id') ? (int) $request->query('sucursal_id') : null;
+        $sucursalId = $request->user()->resolverSucursalFiltro($sucursalSolicitada);
+        $tipoDocumento = $request->filled('tipo_documento') ? strtoupper(trim((string) $request->query('tipo_documento'))) : '';
+
+        $sucursal = ($sucursalId !== null && $sucursalId > 0) ? Sucursal::find($sucursalId) : null;
+
+        $balance = $balanceService->obtenerBalance($fechaInicio, $fechaFin, $sucursalId, $tipoDocumento);
+
+        $pdf = Pdf::loadView('reportes.pdf.balance', [
+            'gastosLotes' => $balance['gastos_lotes'],
+            'cajas' => $balance['cajas'],
+            'ventas' => $balance['ventas'],
+            'resumen' => $balance['resumen'],
+            'fechaInicio' => $fechaInicio,
+            'fechaFin' => $fechaFin,
+            'sucursal' => $sucursal,
+            'tipoDocumento' => $tipoDocumento,
+            'fechaImpresion' => Carbon::now()->format('d/m/Y H:i:s'),
+            'usuarioImpresion' => $request->user()->name,
+        ])->setPaper('letter', 'landscape');
+
+        return $pdf->stream('reporte_balance_general_'.Carbon::now()->format('Ymd_His').'.pdf');
     }
 }

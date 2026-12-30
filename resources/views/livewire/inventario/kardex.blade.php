@@ -506,7 +506,7 @@
                                 <option value="">{{ $nuevoProductoId ? ($lotesDisponibles->isEmpty() ? 'Sin lotes en esta sucursal (Utilice "Nuevo Lote")' : 'Seleccione el lote...') : 'Primero elija un medicamento' }}</option>
                                 @foreach($lotesDisponibles as $lot)
                                     <option value="{{ $lot->id }}">
-                                        Lote: {{ $lot->numero_lote }} | Vence: {{ \Carbon\Carbon::parse($lot->fecha_vencimiento)->format('d/m/Y') }} | Stock: {{ number_format($lot->stock_actual, 0) }}
+                                        Lote: {{ $lot->numero_lote }} | Vence: {{ $lot->fecha_vencimiento ? \Carbon\Carbon::parse($lot->fecha_vencimiento)->format('d/m/Y') : 'S/V' }} | Stock: {{ number_format($lot->stock_actual, 0) }}
                                     </option>
                                 @endforeach
                             </select>

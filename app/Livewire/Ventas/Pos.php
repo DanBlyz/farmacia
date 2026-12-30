@@ -189,9 +189,9 @@ class Pos extends Component
             $lotesDisponibles = Lote::where('producto_id', $prod->id)
                 ->where('sucursal_id', $this->sucursalId)
                 ->where('stock_actual', '>', 0)
-                ->where('fecha_vencimiento', '>=', now()->toDateString())
+                ->vigentes()
                 ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                ->orderBy('fecha_vencimiento', 'asc')
+                ->fefo()
                 ->get();
 
             if ($lotesDisponibles->isEmpty()) {
@@ -255,7 +255,7 @@ class Pos extends Component
                         'nombre' => $prod->nombre,
                         'codigo' => $prod->codigo,
                         'numero_lote' => $lote->numero_lote,
-                        'fecha_vencimiento' => Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y'),
+                        'fecha_vencimiento' => $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'Sin vencimiento',
                         'precio' => $precioItem,
                         'cantidad' => $tomar,
                         'descuento' => $descLote,
@@ -319,7 +319,7 @@ class Pos extends Component
                     'nombre' => $prod->nombre,
                     'codigo' => $prod->codigo,
                     'numero_lote' => $lote->numero_lote,
-                    'fecha_vencimiento' => Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y'),
+                    'fecha_vencimiento' => $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'Sin vencimiento',
                     'precio' => $precioItem,
                     'cantidad' => $cantRequerida,
                     'descuento' => $descTotal,
@@ -555,7 +555,7 @@ class Pos extends Component
 
         if ($totalPagado < round($totalAPagar - 0.009, 2)) {
             $falta = max(0, round($totalAPagar - $totalPagado, 2));
-            $this->dispatch('swal-alert', icon: 'warning', title: 'Pago Insuficiente', message: 'El total pagado no cubre el monto de la compra. Faltan Bs. ' . number_format($falta, 2));
+            $this->dispatch('swal-alert', icon: 'warning', title: 'Pago Insuficiente', message: 'El total pagado no cubre el monto de la compra. Faltan Bs. '.number_format($falta, 2));
 
             return;
         }
@@ -578,7 +578,7 @@ class Pos extends Component
         // Obtener Correlativo y Parámetros para CUF
         $numeroFactura = $siatService->obtenerSiguienteNumeroFactura($sucursal->id, $puntoVenta->id);
         $fechaActual = now();
-        $fechaHoraCadena = $fechaActual->format('YmdHis') . '000';
+        $fechaHoraCadena = $fechaActual->format('YmdHis').'000';
         $nitEmisor = config('siat.nit');
         $codigoModalidad = (int) config('siat.codigo_modalidad');
 
@@ -791,8 +791,8 @@ class Pos extends Component
             $this->dispatch('swal-alert', icon: $icon, title: $title, message: $msg);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Error al procesar venta POS: ' . $e->getMessage());
-            $this->dispatch('swal-alert', icon: 'error', title: 'Error al Facturar', message: 'No se pudo completar la venta: ' . $e->getMessage());
+            Log::error('Error al procesar venta POS: '.$e->getMessage());
+            $this->dispatch('swal-alert', icon: 'error', title: 'Error al Facturar', message: 'No se pudo completar la venta: '.$e->getMessage());
         }
     }
 
@@ -806,9 +806,9 @@ class Pos extends Component
             $productosEncontrados = Producto::with(['lotes' => function ($q) {
                 $q->where('sucursal_id', $this->sucursalId)
                     ->where('stock_actual', '>', 0)
-                    ->where('fecha_vencimiento', '>=', now()->toDateString())
+                    ->vigentes()
                     ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                    ->orderBy('fecha_vencimiento', 'asc');
+                    ->fefo();
             }])
                 ->where(function ($q) {
                     $q->where('nombre', 'like', "%{$this->productoSearch}%")
@@ -826,9 +826,9 @@ class Pos extends Component
             $lotesProducto = Lote::where('producto_id', $this->selectedProductoId)
                 ->where('sucursal_id', $this->sucursalId)
                 ->where('stock_actual', '>', 0)
-                ->where('fecha_vencimiento', '>=', now()->toDateString())
+                ->vigentes()
                 ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                ->orderBy('fecha_vencimiento', 'asc')
+                ->fefo()
                 ->get();
         }
 

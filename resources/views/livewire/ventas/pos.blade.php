@@ -172,7 +172,7 @@
                                 <option value="AUTO_FEFO">Despacho Automático FEFO (Total Disp: {{ number_format(collect($lotesProducto)->sum('stock_actual'), 0) }} und)</option>
                                 @foreach($lotesProducto as $loteOpt)
                                     <option value="{{ $loteOpt->id }}">
-                                        Lote: {{ $loteOpt->numero_lote }} | Vence: {{ \Carbon\Carbon::parse($loteOpt->fecha_vencimiento)->format('d/m/Y') }} | Disp: {{ number_format($loteOpt->stock_actual, 0) }}
+                                        Lote: {{ $loteOpt->numero_lote }} | Vence: {{ $loteOpt->fecha_vencimiento ? \Carbon\Carbon::parse($loteOpt->fecha_vencimiento)->format('d/m/Y') : 'S/V' }} | Disp: {{ number_format($loteOpt->stock_actual, 0) }}
                                     </option>
                                 @endforeach
                             </select>

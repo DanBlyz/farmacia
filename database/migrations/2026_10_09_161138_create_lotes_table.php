@@ -20,7 +20,7 @@ return new class extends Migration
 
             // Datos del lote y vencimiento (FEFO)
             $table->string('numero_lote', 100);
-            $table->date('fecha_vencimiento');
+            $table->date('fecha_vencimiento')->nullable();
             $table->decimal('stock_actual', 12, 2)->default(0);
             $table->decimal('stock_minimo_alerta', 12, 2)->default(0);
             $table->decimal('precio_compra', 12, 2)->nullable();

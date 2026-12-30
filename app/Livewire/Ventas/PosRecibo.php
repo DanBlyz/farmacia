@@ -182,9 +182,9 @@ class PosRecibo extends Component
             $lotesDisponibles = Lote::where('producto_id', $prod->id)
                 ->where('sucursal_id', $this->sucursalId)
                 ->where('stock_actual', '>', 0)
-                ->where('fecha_vencimiento', '>=', now()->toDateString())
+                ->vigentes()
                 ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                ->orderBy('fecha_vencimiento', 'asc')
+                ->fefo()
                 ->get();
 
             if ($lotesDisponibles->isEmpty()) {
@@ -246,7 +246,7 @@ class PosRecibo extends Component
                         'nombre' => $prod->nombre,
                         'codigo' => $prod->codigo,
                         'numero_lote' => $lote->numero_lote,
-                        'fecha_vencimiento' => Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y'),
+                        'fecha_vencimiento' => $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'Sin vencimiento',
                         'precio' => $precioItem,
                         'cantidad' => $tomar,
                         'descuento' => $descLote,
@@ -315,7 +315,7 @@ class PosRecibo extends Component
                     'nombre' => $prod->nombre,
                     'codigo' => $prod->codigo,
                     'numero_lote' => $lote->numero_lote,
-                    'fecha_vencimiento' => Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y'),
+                    'fecha_vencimiento' => $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'Sin vencimiento',
                     'precio' => $precioItem,
                     'cantidad' => $cantRequerida,
                     'descuento' => $descTotal,
@@ -743,9 +743,9 @@ class PosRecibo extends Component
             $productosEncontrados = Producto::with(['lotes' => function ($q) {
                 $q->where('sucursal_id', $this->sucursalId)
                     ->where('stock_actual', '>', 0)
-                    ->where('fecha_vencimiento', '>=', now()->toDateString())
+                    ->vigentes()
                     ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                    ->orderBy('fecha_vencimiento', 'asc');
+                    ->fefo();
             }])
                 ->where(function ($q) {
                     $q->where('nombre', 'like', "%{$this->productoSearch}%")
@@ -762,9 +762,9 @@ class PosRecibo extends Component
             $lotesProducto = Lote::where('producto_id', $this->selectedProductoId)
                 ->where('sucursal_id', $this->sucursalId)
                 ->where('stock_actual', '>', 0)
-                ->where('fecha_vencimiento', '>=', now()->toDateString())
+                ->vigentes()
                 ->whereIn('estado', ['ACTIVO', 'OPTIMO', 'PROXIMO_VENCER'])
-                ->orderBy('fecha_vencimiento', 'asc')
+                ->fefo()
                 ->get();
         }
 

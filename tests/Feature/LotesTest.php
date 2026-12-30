@@ -320,26 +320,34 @@ test('calculates sale price from purchase price and default 23 percent margin an
     $user = User::factory()->admin()->create();
     $producto = Producto::factory()->create([
         'precio_compra' => 20.00,
-        'precio_venta' => 30.00,
+        'precio_venta' => 40.00,
     ]);
 
     Livewire::actingAs($user)
         ->test(Lotes::class)
         ->call('create')
-        // Por defecto el porcentaje de ganancia inicia en 23%
+        // Por defecto el porcentaje de ganancia inicia en 23% (compra / 0.77)
         ->assertSet('porcentaje_ganancia', 23)
-        // Al ingresar costo de compra 100 y calcular, genera precio de venta = 123.00 (23%)
-        ->set('precio_compra', 100)
+        // Al ingresar costo de compra 77 y calcular con 23%, genera precio de venta = 77 / 0.77 = 100.00
+        ->set('precio_compra', 77)
         ->call('calcularPrecioVentaDesdePorcentaje')
-        ->assertSet('precio_venta', 123.0)
-        // Al cambiar el porcentaje de ganancia a 35%, recalcula precio de venta = 135.00
-        ->set('porcentaje_ganancia', 35)
+        ->assertSet('precio_venta', 100.0)
+        // Con costo 10 y 23% => 10 / 0.77 = 12.99
+        ->set('precio_compra', 10)
         ->call('calcularPrecioVentaDesdePorcentaje')
-        ->assertSet('precio_venta', 135.0)
-        // Al cambiar precio de venta manualmente a 150, calcula inversamente porcentaje = 50%
-        ->set('precio_venta', 150)
+        ->assertSet('precio_venta', 12.99)
+        // Al cambiar el porcentaje de ganancia a 50%, recalcula precio de venta = 10 / 0.50 = 20.00
+        ->set('porcentaje_ganancia', 50)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->assertSet('precio_venta', 20.0)
+        // Al cambiar precio de venta manualmente a 40 con compra 10, calcula inversamente ((40-10)/40)*100 = 75%
+        ->set('precio_venta', 40)
         ->call('calcularPorcentajeDesdePrecioVenta')
-        ->assertSet('porcentaje_ganancia', 50.0)
+        ->assertSet('porcentaje_ganancia', 75.0)
+        // Protección ante porcentaje >= 100 (evita división por cero o negativos)
+        ->set('porcentaje_ganancia', 100)
+        ->call('calcularPrecioVentaDesdePorcentaje')
+        ->assertSet('precio_venta', 40)
         // Al vaciar cualquiera de los campos numéricos (simulando borrado en el input), no lanza PropertyNotFoundException
         ->set('precio_compra', '')
         ->set('precio_compra', null)
@@ -350,26 +358,71 @@ test('calculates sale price from purchase price and default 23 percent margin an
         ->set('precio_venta', '')
         ->set('precio_venta', null)
         ->call('calcularPorcentajeDesdePrecioVenta')
-        // Volver a escribir valores tras vaciar sigue calculando correctamente
+        // Volver a escribir valores tras vaciar sigue calculando correctamente (77 / 0.77 = 100)
         ->set('porcentaje_ganancia', 23)
-        ->set('precio_compra', 100)
+        ->set('precio_compra', 77)
         ->call('calcularPrecioVentaDesdePorcentaje')
-        ->assertSet('precio_venta', 123.0)
-        // Al seleccionar producto con precios precargados (20 y 30) en formulario limpio, recalcula porcentaje = 50%
+        ->assertSet('precio_venta', 100.0)
+        // Al seleccionar producto con precios precargados (20 y 40) en formulario limpio, recalcula ((40-20)/40)*100 = 50%
         ->call('create')
         ->call('seleccionarProducto', $producto->id)
         ->assertSet('precio_compra', 20.0)
-        ->assertSet('precio_venta', 30.0)
+        ->assertSet('precio_venta', 40.0)
         ->assertSet('porcentaje_ganancia', 50.0);
 
-    // Al editar un lote existente, muestra el porcentaje calculado según sus precios
+    // Al editar un lote existente (compra 77, venta 100), muestra el porcentaje exacto 23%
     $lote = Lote::factory()->create([
-        'precio_compra' => 50.00,
-        'precio_venta' => 61.50,
+        'precio_compra' => 77.00,
+        'precio_venta' => 100.00,
     ]);
 
     Livewire::actingAs($user)
         ->test(Lotes::class)
         ->call('edit', $lote->id)
         ->assertSet('porcentaje_ganancia', 23.0);
+});
+
+test('can create and edit a batch without expiration date and treats it as valid in fefo queries', function () {
+    $user = User::factory()->admin()->create();
+    $sucursal = Sucursal::factory()->create();
+    $producto = Producto::factory()->create();
+
+    Livewire::actingAs($user)
+        ->test(Lotes::class)
+        ->call('create')
+        ->set('producto_id', $producto->id)
+        ->set('sucursal_id', $sucursal->id)
+        ->set('numero_lote', 'LOT-SIN-VENC-01')
+        ->set('fecha_vencimiento', '')
+        ->set('stock_actual', 20)
+        ->set('stock_minimo_alerta', 5)
+        ->set('precio_compra', 20)
+        ->set('precio_venta', 26)
+        ->call('save')
+        ->assertSet('showModal', false)
+        ->assertHasNoErrors();
+
+    $lote = Lote::where('numero_lote', 'LOT-SIN-VENC-01')->firstOrFail();
+    expect($lote->fecha_vencimiento)->toBeNull()
+        ->and($lote->esVencido())->toBeFalse()
+        ->and($lote->esProximoAVencer(60))->toBeFalse()
+        ->and($lote->estado_semaforo)->toBe('verde');
+
+    // Debe aparecer en vigentes() y ordenarse después de lotes con fecha de vencimiento en fefo()
+    $loteConFecha = Lote::factory()->create([
+        'producto_id' => $producto->id,
+        'sucursal_id' => $sucursal->id,
+        'numero_lote' => 'LOT-CON-VENC-01',
+        'fecha_vencimiento' => Carbon::now()->addMonths(6)->toDateString(),
+        'stock_actual' => 10,
+    ]);
+
+    $ordenados = Lote::where('producto_id', $producto->id)->vigentes()->fefo()->pluck('numero_lote')->all();
+    expect($ordenados)->toBe(['LOT-CON-VENC-01', 'LOT-SIN-VENC-01']);
+
+    $this->assertDatabaseHas('movimientos', [
+        'lote_id' => $lote->id,
+        'tipo_movimiento' => 'INGRESO_INICIAL',
+        'fecha_caducidad' => null,
+    ]);
 });

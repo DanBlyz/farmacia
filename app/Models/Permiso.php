@@ -76,6 +76,7 @@ class Permiso extends Model
             'inventario' => 'Reporte de Inventario',
             'utilidades' => 'Reporte de Utilidades',
             'cajas' => 'Reporte de Control de Cajas',
+            'balance' => 'Reporte de Balance General',
             default => ucfirst($slug ?: 'General'),
         };
     }

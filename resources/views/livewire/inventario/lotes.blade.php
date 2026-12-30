@@ -183,7 +183,9 @@
                         @php
                             $esVencido = $lote->esVencido();
                             $esProximo = $lote->esProximoAVencer(60);
-                            $diasRestantes = now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($lote->fecha_vencimiento)->startOfDay(), false);
+                            $diasRestantes = $lote->fecha_vencimiento
+                                ? now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($lote->fecha_vencimiento)->startOfDay(), false)
+                                : null;
                         @endphp
                         <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors {{ $esVencido ? 'bg-rose-50/30 dark:bg-rose-950/10' : '' }}">
                             <!-- Nº Lote & Ubicación -->
@@ -225,18 +227,22 @@
 
                             <!-- Fecha Caducidad -->
                             <td class="py-3 px-4 text-center font-mono">
-                                <span class="font-semibold {{ $esVencido ? 'text-rose-600 dark:text-rose-400 font-bold' : ($esProximo ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-700 dark:text-slate-300') }}">
-                                    {{ $lote->fecha_vencimiento ? \Carbon\Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'N/A' }}
-                                </span>
-                                <span class="block text-[10px] {{ $esVencido ? 'text-rose-500 font-bold' : ($esProximo ? 'text-amber-500 font-semibold' : 'text-slate-400') }}">
-                                    @if($esVencido)
-                                        Venció hace {{ abs($diasRestantes) }} d
-                                    @elseif($diasRestantes === 0)
-                                        Vence hoy
-                                    @else
-                                        Faltan {{ $diasRestantes }} d
-                                    @endif
-                                </span>
+                                @if($lote->fecha_vencimiento)
+                                    <span class="font-semibold {{ $esVencido ? 'text-rose-600 dark:text-rose-400 font-bold' : ($esProximo ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-700 dark:text-slate-300') }}">
+                                        {{ \Carbon\Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') }}
+                                    </span>
+                                    <span class="block text-[10px] {{ $esVencido ? 'text-rose-500 font-bold' : ($esProximo ? 'text-amber-500 font-semibold' : 'text-slate-400') }}">
+                                        @if($esVencido)
+                                            Venció hace {{ abs($diasRestantes) }} d
+                                        @elseif($diasRestantes === 0)
+                                            Vence hoy
+                                        @else
+                                            Faltan {{ $diasRestantes }} d
+                                        @endif
+                                    </span>
+                                @else
+                                    <span class="text-xs font-medium text-slate-400 dark:text-slate-500">Sin vencimiento</span>
+                                @endif
                             </td>
 
                             <!-- Semáforo FEFO -->
@@ -538,14 +544,17 @@
                         @error('numero_lote') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
                     </div>
 
-                    <!-- Fecha de Vencimiento -->
+                    <!-- Fecha de Vencimiento (Opcional) -->
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Fecha de Vencimiento <span class="text-rose-500">*</span>
+                            Fecha de Vencimiento <span class="text-[10px] font-normal text-slate-400">(Opcional)</span>
                         </label>
                         <input type="date" 
                                wire:model="fecha_vencimiento" 
                                class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
+                        <span class="text-[10px] text-slate-400 dark:text-slate-500 block mt-1">
+                            Déjelo vacío si el producto no tiene fecha de caducidad.
+                        </span>
                         @error('fecha_vencimiento') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
                     </div>
 
@@ -597,7 +606,7 @@
                                class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500">
                     </div>
 
-                    <!-- Precios y Cálculo Automático de Porcentaje de Ganancia (Instantáneo con Alpine.js, sin roundtrips al escribir) -->
+                    <!-- Precios y Cálculo Automático de Porcentaje de Ganancia (Margen sobre venta: compra / (1 - %/100)) -->
                     <div class="sm:col-span-2 p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
                          x-data="{
                              calcularVenta(compraRaw, porcentajeRaw) {
@@ -610,7 +619,11 @@
                                      $wire.precio_venta = '0.00';
                                      return;
                                  }
-                                 $wire.precio_venta = (Math.round(compra * (1 + (porcentaje / 100)) * 100) / 100).toFixed(2);
+                                 const divisor = 1 - (porcentaje / 100);
+                                 if (divisor <= 0) {
+                                     return;
+                                 }
+                                 $wire.precio_venta = (Math.round((compra / divisor) * 100) / 100).toFixed(2);
                              },
                              calcularPorcentaje(compraRaw, ventaRaw) {
                                  const compra = parseFloat(compraRaw);
@@ -618,11 +631,11 @@
                                  if (Number.isNaN(compra) || Number.isNaN(venta)) {
                                      return;
                                  }
-                                 if (compra <= 0) {
+                                 if (compra <= 0 || venta <= 0) {
                                      $wire.porcentaje_ganancia = '0';
                                      return;
                                  }
-                                 $wire.porcentaje_ganancia = String(Math.round(((venta - compra) / compra) * 10000) / 100);
+                                 $wire.porcentaje_ganancia = String(Math.round(((venta - compra) / venta) * 10000) / 100);
                              }
                          }">
                         <div class="flex items-center justify-between">
@@ -650,13 +663,15 @@
                                 @error('precio_compra') <span class="text-xs text-rose-500 mt-1 block">{{ $message }}</span> @enderror
                             </div>
 
-                            <!-- Porcentaje de Ganancia (Bidireccional, 23% por defecto) -->
+                            <!-- Porcentaje de Ganancia (Bidireccional, 23% por defecto -> compra / 0.77) -->
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                                     % de Ganancia
                                 </label>
                                 <div class="relative">
                                     <input type="number"
+                                           step="0.01"
+                                           max="99.99"
                                            wire:model="porcentaje_ganancia"
                                            x-on:input="calcularVenta($wire.precio_compra, $event.target.value)"
                                            x-bind:class="parseFloat($wire.porcentaje_ganancia) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'"
@@ -664,7 +679,7 @@
                                     <span class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-xs font-bold text-slate-400">%</span>
                                 </div>
                                 <span class="text-[10px] text-slate-400 dark:text-slate-500 block mt-1">
-                                    Estándar: 23% sobre costo
+                                    Estándar: 23% (compra / 0.77)
                                 </span>
                             </div>
 

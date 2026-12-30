@@ -240,7 +240,7 @@
         @endanypermiso
 
         <!-- SECCIÓN: REPORTES -->
-        @anypermiso(['reportes.inventario.ver', 'reportes.utilidades.ver', 'reportes.cajas.ver', 'reportes.clientes.ver'])
+        @anypermiso(['reportes.inventario.ver', 'reportes.utilidades.ver', 'reportes.balance.ver', 'reportes.cajas.ver', 'reportes.clientes.ver'])
         <div class="space-y-1">
             <p :class="{'hidden': !isExpanded, 'block': isExpanded}" 
                class="px-3 text-[11px] font-bold tracking-wider text-slate-500 uppercase">

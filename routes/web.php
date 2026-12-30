@@ -80,6 +80,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/utilidades/pdf', [ReportePdfController::class, 'utilidadesPdf'])->name('utilidades.pdf');
         Route::get('/cajas/pdf', [ReportePdfController::class, 'cajasPdf'])->name('cajas.pdf');
         Route::get('/clientes/pdf', [ReportePdfController::class, 'clientesPdf'])->name('clientes.pdf');
+        Route::get('/balance/pdf', [ReportePdfController::class, 'balancePdf'])->name('balance.pdf');
     });
 });
 

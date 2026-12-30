@@ -1173,7 +1173,7 @@
                                         {{ $lote->sucursal?->nombre }}
                                     </td>
                                     <td class="py-2.5 px-3 text-center font-mono">
-                                        {{ \Carbon\Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') }}
+                                        {{ $lote->fecha_vencimiento ? \Carbon\Carbon::parse($lote->fecha_vencimiento)->format('d/m/Y') : 'Sin vencimiento' }}
                                     </td>
                                     <td class="py-2.5 px-3 text-center font-bold">
                                         {{ number_format($lote->stock_actual, 0) }}

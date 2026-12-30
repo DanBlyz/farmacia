@@ -9,6 +9,7 @@ use App\Models\Movimiento;
 use App\Models\Producto;
 use App\Models\Sucursal;
 use App\Models\User;
+use App\Services\BalanceGeneralService;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -26,7 +27,7 @@ class ReportesIndex extends Component
     use WithPagination;
 
     #[Url(history: true)]
-    public string $tab = 'inventario'; // 'inventario', 'utilidades', 'cajas', 'clientes'
+    public string $tab = 'inventario'; // 'inventario', 'utilidades', 'balance', 'cajas', 'clientes'
 
     #[Url(history: true)]
     public string $fechaInicio = '';
@@ -190,6 +191,7 @@ class ReportesIndex extends Component
         $tabsPermisos = [
             'inventario' => 'reportes.inventario.ver',
             'utilidades' => 'reportes.utilidades.ver',
+            'balance' => 'reportes.balance.ver',
             'cajas' => 'reportes.cajas.ver',
             'clientes' => 'reportes.clientes.ver',
         ];
@@ -230,6 +232,9 @@ class ReportesIndex extends Component
                 'caja_id' => $this->filtroCajaUtilidadId,
                 'tipo_documento' => $this->filtroTipoDocumentoUtilidad,
             ])),
+            'balance' => route('reportes.balance.pdf', array_merge($params, [
+                'tipo_documento' => $this->filtroTipoDocumentoUtilidad,
+            ])),
             'cajas' => route('reportes.cajas.pdf', array_merge($params, [
                 'usuario_id' => $this->filtroUsuarioCajaId,
                 'estado' => $this->filtroEstadoCaja,
@@ -251,13 +256,23 @@ class ReportesIndex extends Component
         $productosLista = Producto::where('estado', 'ACTIVO')->orderBy('nombre')->get(['id', 'nombre', 'codigo', 'codigo_barras']);
 
         // Data arrays and KPIs depending on the active tab
-        $data = [];
+        $data = null;
         $kpis = [];
+        $balanceData = null;
 
         if ($this->tab === 'inventario') {
             [$data, $kpis] = $this->obtenerDatosInventario($sucursalEfectivaId);
         } elseif ($this->tab === 'utilidades') {
             [$data, $kpis] = $this->obtenerDatosUtilidades($sucursalEfectivaId);
+        } elseif ($this->tab === 'balance') {
+            $balanceData = app(BalanceGeneralService::class)->obtenerBalance(
+                $this->fechaInicio,
+                $this->fechaFin,
+                $sucursalEfectivaId,
+                $this->filtroTipoDocumentoUtilidad,
+                $this->search
+            );
+            $kpis = $balanceData['resumen'];
         } elseif ($this->tab === 'cajas') {
             [$data, $kpis] = $this->obtenerDatosCajas($sucursalEfectivaId);
         } elseif ($this->tab === 'clientes') {
@@ -271,6 +286,7 @@ class ReportesIndex extends Component
             'usuarios' => $usuarios,
             'productosLista' => $productosLista,
             'items' => $data,
+            'balanceData' => $balanceData,
             'kpis' => $kpis,
         ]);
     }
@@ -488,7 +504,12 @@ class ReportesIndex extends Component
      */
     public function verDetalleUtilidad(int $facturaId): void
     {
-        abort_if(! Auth::user()?->tienePermiso('reportes.utilidades.ver'), 403, 'No tiene permiso para consultar utilidades.');
+        $user = Auth::user();
+        abort_if(
+            ! $user?->tienePermiso('reportes.utilidades.ver') && ! $user?->tienePermiso('reportes.balance.ver'),
+            403,
+            'No tiene permiso para consultar el desglose de utilidades.'
+        );
 
         $factura = Factura::with([
             'usuarioCreador',

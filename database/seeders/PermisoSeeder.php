@@ -335,6 +335,10 @@ class PermisoSeeder extends Seeder
                 'nombre' => 'reportes.clientes.ver',
                 'descripcion' => 'Consultar y exportar reportes de clientes frecuentes y compras',
             ],
+            [
+                'nombre' => 'reportes.balance.ver',
+                'descripcion' => 'Consultar y exportar el reporte de balance general (ingresos, gastos por lotes, egresos de caja y utilidad total)',
+            ],
         ];
 
         foreach ($permisos as $p) {

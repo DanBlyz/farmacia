@@ -21,10 +21,11 @@ beforeEach(function () {
     );
 
     // Permisos de reportes
-    Permiso::firstOrCreate(['slug' => 'reportes.inventario.ver'], ['nombre' => 'Ver Reporte Inventario', 'modulo' => 'reportes']);
-    Permiso::firstOrCreate(['slug' => 'reportes.utilidades.ver'], ['nombre' => 'Ver Reporte Utilidades', 'modulo' => 'reportes']);
-    Permiso::firstOrCreate(['slug' => 'reportes.cajas.ver'], ['nombre' => 'Ver Reporte Cajas', 'modulo' => 'reportes']);
-    Permiso::firstOrCreate(['slug' => 'reportes.clientes.ver'], ['nombre' => 'Ver Reporte Clientes', 'modulo' => 'reportes']);
+    Permiso::firstOrCreate(['nombre' => 'reportes.inventario.ver'], ['descripcion' => 'Ver Reporte Inventario']);
+    Permiso::firstOrCreate(['nombre' => 'reportes.utilidades.ver'], ['descripcion' => 'Ver Reporte Utilidades']);
+    Permiso::firstOrCreate(['nombre' => 'reportes.balance.ver'], ['descripcion' => 'Ver Reporte Balance General']);
+    Permiso::firstOrCreate(['nombre' => 'reportes.cajas.ver'], ['descripcion' => 'Ver Reporte Cajas']);
+    Permiso::firstOrCreate(['nombre' => 'reportes.clientes.ver'], ['descripcion' => 'Ver Reporte Clientes']);
 });
 
 test('unauthenticated users are redirected to login from reportes', function () {
@@ -400,4 +401,189 @@ test('reporte de utilidades includes receipts alongside validated invoices and c
     $resPdf = $this->actingAs($admin)->get(route('reportes.utilidades.pdf'));
     $resPdf->assertStatus(200);
     expect($resPdf->headers->get('content-type'))->toContain('application/pdf');
+});
+
+test('reporte de balance general calculates lot expenses, cash outflows, sales income with real profit, and net income minus expenses', function () {
+    $admin = User::factory()->admin()->create();
+
+    $cliente = Cliente::create([
+        'razon_social' => 'Cliente Balance Mensual',
+        'nit' => '77889900',
+        'complemento' => null,
+    ]);
+
+    $producto = Producto::create([
+        'nombre' => 'Amoxicilina Balance 500mg',
+        'codigo' => 'PROD-BAL-01',
+        'precio_compra' => 10.00,
+        'precio_venta' => 20.00,
+        'estado' => 'ACTIVO',
+    ]);
+
+    $lote = Lote::create([
+        'producto_id' => $producto->id,
+        'sucursal_id' => $this->sucursal->id,
+        'numero_lote' => 'LOT-BAL-01',
+        'fecha_vencimiento' => now()->addYear()->toDateString(),
+        'stock_actual' => 15,
+        'precio_compra' => 10.00,
+        'precio_venta' => 20.00,
+    ]);
+
+    // 1. Gasto por ingreso de lote: 20 unidades @ Bs. 10 = Bs. 200.00
+    Movimiento::create([
+        'producto_id' => $producto->id,
+        'sucursal_id' => $this->sucursal->id,
+        'lote_id' => $lote->id,
+        'numero_lote' => $lote->numero_lote,
+        'tipo_movimiento' => 'INGRESO_INICIAL',
+        'ingreso' => 20,
+        'salida' => 0,
+        'saldo_stock' => 20,
+        'precio_compra' => 10.00,
+        'precio_venta' => 20.00,
+        'fecha' => now(),
+        'descripcion' => 'Compra de lote inicial',
+        'estado' => 'ACTIVO',
+    ]);
+
+    // Movimiento por ANULACION_VENTA (ingreso > 0) NO debe contarse como gasto de compra de lote
+    Movimiento::create([
+        'producto_id' => $producto->id,
+        'sucursal_id' => $this->sucursal->id,
+        'lote_id' => $lote->id,
+        'numero_lote' => $lote->numero_lote,
+        'tipo_movimiento' => 'ANULACION_VENTA',
+        'ingreso' => 5,
+        'salida' => 0,
+        'saldo_stock' => 25,
+        'precio_compra' => 10.00,
+        'precio_venta' => 20.00,
+        'fecha' => now(),
+        'descripcion' => 'Devolución por anulación',
+        'estado' => 'ACTIVO',
+    ]);
+
+    // 2. Caja con otro_ingreso = 50 y total_salida (egresos) = 80
+    $caja = Caja::create([
+        'usuario_id' => $admin->id,
+        'sucursal_id' => $this->sucursal->id,
+        'monto_apertura' => 100.00,
+        'otro_ingreso' => 50.00,
+        'total_salida' => 80.00,
+        'fecha_apertura' => now(),
+        'estado' => 'ABIERTA',
+    ]);
+
+    // 3. Factura SIAT VALIDADA: 10 und @ 20 = Bs. 200 (costo lote = 100 -> ganancia = 100)
+    $factura = Factura::create([
+        'numero_factura' => '8100',
+        'facturado' => 'SI',
+        'cuf' => 'CUF-BAL-8100',
+        'fecha' => now(),
+        'sucursal_id' => $this->sucursal->id,
+        'usuario_creador_id' => $admin->id,
+        'caja_id' => $caja->id,
+        'cliente_id' => $cliente->id,
+        'nit' => $cliente->nit,
+        'razon_social' => $cliente->razon_social,
+        'total' => 200.00,
+        'monto_total_subjeto_iva' => 200.00,
+        'estado' => 'VALIDADA',
+    ]);
+
+    Detalle::create([
+        'factura_id' => $factura->id,
+        'producto_id' => $producto->id,
+        'lote_id' => $lote->id,
+        'numero_lote' => $lote->numero_lote,
+        'cantidad' => 10,
+        'precio' => 20.00,
+        'total' => 200.00,
+    ]);
+
+    Pago::create([
+        'factura_id' => $factura->id,
+        'caja_id' => $caja->id,
+        'tipo_pago' => 'EFECTIVO',
+        'monto' => 200.00,
+        'cambio' => 0,
+        'estado' => 'ACTIVO',
+    ]);
+
+    // 4. Recibo EMITIDA: 8 und @ 20 = Bs. 160 (costo lote = 80 -> ganancia = 80)
+    $recibo = Factura::create([
+        'numero_factura' => null,
+        'numero_recibo' => '901',
+        'facturado' => 'NO',
+        'tipo_factura' => 'RECIBO',
+        'fecha' => now(),
+        'sucursal_id' => $this->sucursal->id,
+        'usuario_creador_id' => $admin->id,
+        'caja_id' => $caja->id,
+        'cliente_id' => $cliente->id,
+        'nit' => $cliente->nit,
+        'razon_social' => 'Cliente Recibo Balance',
+        'total' => 160.00,
+        'estado' => 'EMITIDA',
+    ]);
+
+    Detalle::create([
+        'factura_id' => $recibo->id,
+        'producto_id' => $producto->id,
+        'lote_id' => $lote->id,
+        'numero_lote' => $lote->numero_lote,
+        'cantidad' => 8,
+        'precio' => 20.00,
+        'total' => 160.00,
+    ]);
+
+    Pago::create([
+        'factura_id' => $recibo->id,
+        'caja_id' => $caja->id,
+        'tipo_pago' => 'QR',
+        'monto' => 160.00,
+        'cambio' => 0,
+        'estado' => 'ACTIVO',
+    ]);
+
+    // Verificación matemática esperada:
+    // - Ingresos por Ventas: 200 + 160 = 360.00 (Costo lotes vendidos = 180.00, Ganancia bruta ventas = 180.00)
+    // - Otros Ingresos Caja: 50.00
+    // - Total Ingresos: 360 + 50 = 410.00
+    // - Gastos por Lotes: 20 * 10 = 200.00 (NO incluye los 5 de ANULACION_VENTA)
+    // - Egresos Caja: 80.00
+    // - Total Egresos: 200 + 80 = 280.00
+    // - Utilidad Neta (Ingresos - Egresos): 410 - 280 = 130.00
+    // - Utilidad Operativa Real (Ganancia Ventas 180 + Otros Ingresos 50 - Egresos Caja 80) = 150.00
+    Livewire::actingAs($admin)
+        ->test(ReportesIndex::class)
+        ->call('cambiarTab', 'balance')
+        ->assertSet('tab', 'balance')
+        ->assertSee('Balance General')
+        ->assertSee('LOT-BAL-01')
+        ->assertSee('#8100')
+        ->assertSee('#901')
+        ->assertViewHas('kpis', function (array $kpis) {
+            return $kpis['total_ingresos_ventas'] === 360.0
+                && $kpis['ganancia_bruta_ventas'] === 180.0
+                && $kpis['total_otros_ingresos_caja'] === 50.0
+                && $kpis['total_ingresos'] === 410.0
+                && $kpis['total_gastos_lotes'] === 200.0
+                && $kpis['total_egresos_caja'] === 80.0
+                && $kpis['total_egresos'] === 280.0
+                && $kpis['utilidad_neta_flujo'] === 130.0
+                && $kpis['utilidad_operativa_real'] === 150.0;
+        });
+
+    // Verificar PDF del Balance General
+    $resPdf = $this->actingAs($admin)->get(route('reportes.balance.pdf'));
+    $resPdf->assertStatus(200);
+    expect($resPdf->headers->get('content-type'))->toContain('application/pdf');
+
+    // Usuario sin permiso reportes.balance.ver recibe 403 en PDF
+    $sinPermiso = User::factory()->create();
+    $this->actingAs($sinPermiso)
+        ->get(route('reportes.balance.pdf'))
+        ->assertStatus(403);
 });

@@ -43,7 +43,7 @@ class Lotes extends Component
 
     public string $numero_lote = '';
 
-    public string $fecha_vencimiento = '';
+    public ?string $fecha_vencimiento = null;
 
     public float|string|null $stock_actual = 0;
 
@@ -121,7 +121,12 @@ class Lotes extends Component
             return;
         }
 
-        $this->precio_venta = round($compra * (1 + ($porcentaje / 100)), 2);
+        $divisor = 1 - ($porcentaje / 100);
+        if ($divisor <= 0) {
+            return;
+        }
+
+        $this->precio_venta = round($compra / $divisor, 2);
     }
 
     public function calcularPorcentajeDesdePrecioVenta(): void
@@ -137,13 +142,13 @@ class Lotes extends Component
         $compra = (float) $this->precio_compra;
         $venta = (float) $this->precio_venta;
 
-        if ($compra <= 0) {
+        if ($compra <= 0 || $venta <= 0) {
             $this->porcentaje_ganancia = 0;
 
             return;
         }
 
-        $this->porcentaje_ganancia = round((($venta - $compra) / $compra) * 100, 2);
+        $this->porcentaje_ganancia = round((($venta - $compra) / $venta) * 100, 2);
     }
 
     public function mount(): void
@@ -212,7 +217,7 @@ class Lotes extends Component
         $this->producto_id = $lote->producto_id;
         $this->sucursal_id = $lote->sucursal_id;
         $this->numero_lote = (string) $lote->numero_lote;
-        $this->fecha_vencimiento = $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('Y-m-d') : '';
+        $this->fecha_vencimiento = $lote->fecha_vencimiento ? Carbon::parse($lote->fecha_vencimiento)->format('Y-m-d') : null;
         $this->stock_actual = (float) $lote->stock_actual;
         $this->stock_minimo_alerta = (float) ($lote->stock_minimo_alerta ?? 10);
         $this->precio_compra = (float) ($lote->precio_compra ?? 0);
@@ -240,11 +245,16 @@ class Lotes extends Component
             $this->sucursal_id = Auth::user()->sucursalAsignadaId();
         }
 
+        // Normalizar fecha vacía a null para productos sin vencimiento
+        $this->fecha_vencimiento = trim((string) ($this->fecha_vencimiento ?? '')) !== ''
+            ? trim((string) $this->fecha_vencimiento)
+            : null;
+
         $rules = [
             'producto_id' => 'required|exists:productos,id',
             'sucursal_id' => 'required|exists:sucursales,id',
             'numero_lote' => 'required|string|max:100',
-            'fecha_vencimiento' => 'required|date'.($this->loteId ? '' : '|after:today'),
+            'fecha_vencimiento' => 'nullable|date'.($this->loteId ? '' : '|after:today'),
             'stock_minimo_alerta' => 'required|numeric|min:0',
             'precio_compra' => 'required|numeric|min:0',
             'precio_venta' => 'required|numeric|min:0',
@@ -260,7 +270,7 @@ class Lotes extends Component
             'producto_id.required' => 'Debe seleccionar el medicamento correspondiente.',
             'sucursal_id.required' => 'Debe seleccionar la sucursal de destino.',
             'numero_lote.required' => 'El número de lote es obligatorio.',
-            'fecha_vencimiento.required' => 'La fecha de vencimiento es requerida.',
+            'fecha_vencimiento.date' => 'La fecha de vencimiento debe ser una fecha válida.',
             'fecha_vencimiento.after' => 'La fecha de vencimiento debe ser posterior al día de hoy.',
             'stock_actual.min' => 'El stock inicial del lote debe ser mayor a 0.',
             'precio_compra.required' => 'El costo de compra es requerido.',
@@ -571,24 +581,32 @@ class Lotes extends Component
             })
             ->when($this->filtroSemaforo !== 'todos', function ($q) use ($hoy, $limiteProximo) {
                 if ($this->filtroSemaforo === 'vencido') {
-                    $q->where('fecha_vencimiento', '<', $hoy);
+                    $q->whereNotNull('fecha_vencimiento')
+                        ->where('fecha_vencimiento', '<', $hoy);
                 } elseif ($this->filtroSemaforo === 'proximo') {
-                    $q->where('fecha_vencimiento', '>=', $hoy)
+                    $q->whereNotNull('fecha_vencimiento')
+                        ->where('fecha_vencimiento', '>=', $hoy)
                         ->where('fecha_vencimiento', '<=', $limiteProximo);
                 } elseif ($this->filtroSemaforo === 'optimo') {
-                    $q->where('fecha_vencimiento', '>', $limiteProximo);
+                    $q->where(function ($sub) use ($limiteProximo) {
+                        $sub->whereNull('fecha_vencimiento')
+                            ->orWhere('fecha_vencimiento', '>', $limiteProximo);
+                    });
                 }
             })
-            ->fefo(); // Orden estricto FEFO: fecha_vencimiento ASC
+            ->fefo(); // Orden estricto FEFO: fecha_vencimiento ASC (sin fecha al final)
 
         $lotes = $query->paginate($this->perPage);
 
         // Estadísticas para KPIs
         $baseKpi = Lote::query()->when($sucursalEfectivaId !== null, fn ($q) => $q->where('sucursal_id', $sucursalEfectivaId));
         $totalLotes = (clone $baseKpi)->count();
-        $totalVencidos = (clone $baseKpi)->where('fecha_vencimiento', '<', $hoy)->count();
-        $totalProximos = (clone $baseKpi)->where('fecha_vencimiento', '>=', $hoy)->where('fecha_vencimiento', '<=', $limiteProximo)->count();
-        $totalOptimos = (clone $baseKpi)->where('fecha_vencimiento', '>', $limiteProximo)->count();
+        $totalVencidos = (clone $baseKpi)->whereNotNull('fecha_vencimiento')->where('fecha_vencimiento', '<', $hoy)->count();
+        $totalProximos = (clone $baseKpi)->whereNotNull('fecha_vencimiento')->where('fecha_vencimiento', '>=', $hoy)->where('fecha_vencimiento', '<=', $limiteProximo)->count();
+        $totalOptimos = (clone $baseKpi)->where(function ($sub) use ($limiteProximo) {
+            $sub->whereNull('fecha_vencimiento')
+                ->orWhere('fecha_vencimiento', '>', $limiteProximo);
+        })->count();
 
         // Búsqueda interactiva de medicamentos para el modal
         $productosBusqueda = collect();
